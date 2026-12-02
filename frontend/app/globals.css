@@ -1,0 +1,106 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  @apply bg-slate-100 text-slate-800 antialiased;
+}
+
+html.dark body {
+  @apply bg-[#0b1220] text-slate-200;
+}
+
+/* ------------------------------------------------------------------ cards */
+@layer components {
+  .card {
+    @apply rounded-xl border border-slate-200 bg-white shadow-card;
+  }
+  html.dark .card {
+    @apply border-slate-800 bg-slate-900 shadow-card-dark;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium
+      transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500
+      focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn bg-primary-600 text-white hover:bg-primary-700;
+  }
+  .btn-secondary {
+    @apply btn border border-slate-300 bg-white text-slate-700 hover:bg-slate-50;
+  }
+  html.dark .btn-secondary {
+    @apply border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800;
+  }
+  .btn-danger {
+    @apply btn bg-rose-600 text-white hover:bg-rose-700;
+  }
+  .btn-success {
+    @apply btn bg-emerald-600 text-white hover:bg-emerald-700;
+  }
+  .btn-sm {
+    @apply px-2.5 py-1.5 text-xs;
+  }
+
+  .input {
+    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800
+      placeholder:text-slate-400 focus:border-primary-500 focus:outline-none focus:ring-1
+      focus:ring-primary-500 disabled:opacity-50;
+  }
+  html.dark .input {
+    @apply border-slate-700 bg-slate-950 text-slate-100 placeholder:text-slate-500;
+  }
+
+  .label {
+    @apply mb-1 block text-xs font-medium text-slate-600;
+  }
+  html.dark .label {
+    @apply text-slate-400;
+  }
+
+  .link {
+    @apply text-primary-600 hover:text-primary-700 hover:underline;
+  }
+  html.dark .link {
+    @apply text-primary-400 hover:text-primary-300;
+  }
+}
+
+/* -------------------------------------------------------------- scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  @apply rounded-full bg-slate-300;
+}
+html.dark ::-webkit-scrollbar-thumb {
+  @apply bg-slate-700;
+}
+
+/* ------------------------------------------------------------- focus ring */
+*:focus-visible {
+  outline: none;
+}
+
+/* numeric alignment inside tables */
+.num {
+  font-variant-numeric: tabular-nums;
+}

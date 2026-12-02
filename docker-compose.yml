@@ -1,0 +1,115 @@
+# ============================================================================
+# FAYA Sales Agent — production stack
+#   postgres  : PostgreSQL 16 (persistent volume)
+#   backend   : FastAPI + APScheduler + Playwright Chromium
+#   frontend  : Next.js 14 (Persian RTL dashboard)
+#
+# Quick start:
+#   1. cp .env.example .env   (then set strong secrets — see below)
+#   2. docker compose up -d --build
+#   3. open http://localhost:3000 and log in with the bootstrap admin
+#
+# IMPORTANT: the scheduler runs in-process, so backend MUST stay on a single
+# uvicorn worker (FAYA_UVICORN_WORKERS=1). Do not scale the backend service.
+# ============================================================================
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: faya-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-faya}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-faya_password}
+      POSTGRES_DB: ${POSTGRES_DB:-faya}
+      # Persian/UTF-8 collation for correct sorting of Persian text
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-faya} -d ${POSTGRES_DB:-faya}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks: [faya]
+    # Not published to the host by default. Uncomment for local debugging:
+    # ports:
+    #   - "5432:5432"
+
+  backend:
+    build:
+      context: ./backend
+    container_name: faya-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      FAYA_ENVIRONMENT: production
+      # Point at the postgres service (driver installed via psycopg2-binary marker)
+      FAYA_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-faya}:${POSTGRES_PASSWORD:-faya_password}@postgres:5432/${POSTGRES_DB:-faya}
+      # Secrets — override in the root .env. SECRET_KEY signs JWTs and derives the
+      # credential-encryption key when FERNET_KEY is empty.
+      FAYA_SECRET_KEY: ${FAYA_SECRET_KEY:-change-me-in-production-please-use-a-long-random-string}
+      FAYA_FERNET_KEY: ${FAYA_FERNET_KEY:-}
+      FAYA_JWT_EXPIRE_MINUTES: ${FAYA_JWT_EXPIRE_MINUTES:-720}
+      # Frontend origin allowed by CORS + base URL used in notification links
+      FAYA_CORS_ORIGINS: ${FAYA_CORS_ORIGINS:-http://localhost:3000}
+      FAYA_PUBLIC_BASE_URL: ${FAYA_PUBLIC_BASE_URL:-http://localhost:3000}
+      # Scheduler (APScheduler, DB-backed job store)
+      FAYA_SCHEDULER_ENABLED: ${FAYA_SCHEDULER_ENABLED:-true}
+      FAYA_DAILY_RUN_HOUR: ${FAYA_DAILY_RUN_HOUR:-8}
+      FAYA_DAILY_RUN_MINUTE: ${FAYA_DAILY_RUN_MINUTE:-0}
+      FAYA_TIMEZONE: ${FAYA_TIMEZONE:-Asia/Tehran}
+      # MUST be 1 while the in-process scheduler is enabled
+      FAYA_UVICORN_WORKERS: "1"
+      # Browser automation
+      FAYA_PLAYWRIGHT_HEADLESS: ${FAYA_PLAYWRIGHT_HEADLESS:-true}
+      FAYA_BROWSER_PROFILES_DIR: /app/data/browser_profiles
+      # AI cost guards (USD). Provider keys are set at runtime via the admin panel.
+      FAYA_DAILY_AI_COST_LIMIT: ${FAYA_DAILY_AI_COST_LIMIT:-20.0}
+      FAYA_MONTHLY_AI_COST_LIMIT: ${FAYA_MONTHLY_AI_COST_LIMIT:-400.0}
+      # Optional SMTP (leave empty to disable email notifications)
+      FAYA_SMTP_HOST: ${FAYA_SMTP_HOST:-}
+      FAYA_SMTP_PORT: ${FAYA_SMTP_PORT:-587}
+      FAYA_SMTP_USER: ${FAYA_SMTP_USER:-}
+      FAYA_SMTP_PASSWORD: ${FAYA_SMTP_PASSWORD:-}
+      FAYA_SMTP_FROM: ${FAYA_SMTP_FROM:-noreply@fayatech.local}
+      FAYA_SMTP_TLS: ${FAYA_SMTP_TLS:-true}
+      # Bootstrap admin — used ONLY on first seed when no users exist. Change it.
+      FAYA_BOOTSTRAP_ADMIN_USERNAME: ${FAYA_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      FAYA_BOOTSTRAP_ADMIN_PASSWORD: ${FAYA_BOOTSTRAP_ADMIN_PASSWORD:-Faya@1403!}
+      FAYA_BOOTSTRAP_ADMIN_EMAIL: ${FAYA_BOOTSTRAP_ADMIN_EMAIL:-admin@fayatech.local}
+    volumes:
+      # Persists Playwright browser profiles, uploaded files, and any local artifacts
+      - backend_data:/app/data
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    networks: [faya]
+    # Uses the HEALTHCHECK baked into the backend image (curl /health)
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # NEXT_PUBLIC_* is inlined at build time; the browser uses this to reach the API.
+        # For a public deployment set it to https://<your-domain>/api and rebuild.
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api}
+    container_name: faya-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      NODE_ENV: production
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    networks: [faya]
+
+networks:
+  faya:
+    driver: bridge
+
+volumes:
+  pgdata:
+  backend_data:

@@ -1,0 +1,1027 @@
+/**
+ * کلاینت تایپ‌شده API فایاتک.
+ * - توکن از localStorage خوانده و روی همه درخواست‌ها (به‌جز لاگین) ارسال می‌شود.
+ * - در صورت خطا، پیام فارسی `detail` بک‌اند استخراج و throw می‌شود.
+ * - خطای ۴۰۱ → پاک‌کردن توکن و هدایت به /login.
+ */
+
+export const API_BASE =
+  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api";
+
+const TOKEN_KEY = "faya_token";
+
+export function getToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(token: string): void {
+  if (typeof window !== "undefined") window.localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearToken(): void {
+  if (typeof window !== "undefined") window.localStorage.removeItem(TOKEN_KEY);
+}
+
+export class ApiError extends Error {
+  status: number;
+  detail: string;
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+function extractDetail(data: unknown, fallback: string): string {
+  if (typeof data === "string" && data) return data;
+  if (data && typeof data === "object") {
+    const d = (data as { detail?: unknown }).detail;
+    if (typeof d === "string" && d) return d;
+    if (Array.isArray(d)) {
+      const parts = d
+        .map((item) => {
+          if (item && typeof item === "object") {
+            const msg = (item as { msg?: unknown }).msg;
+            if (typeof msg === "string") return msg;
+          }
+          return String(item);
+        })
+        .filter(Boolean);
+      if (parts.length) return parts.join("؛ ");
+    }
+    if (typeof d === "object" && d) return fallback;
+    const message = (data as { message?: unknown }).message;
+    if (typeof message === "string" && message) return message;
+  }
+  return fallback;
+}
+
+export interface RequestOptions {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: unknown;
+  query?: Record<string, string | number | boolean | null | undefined>;
+  auth?: boolean;
+}
+
+export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const { method = "GET", body, query, auth = true } = opts;
+  const url = new URL(`${API_BASE}${path}`);
+  if (query) {
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
+    }
+  }
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (auth) {
+    const token = getToken();
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(url.toString(), {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, "اتصال به سرور برقرار نشد. از در حال اجرا بودن بک‌اند مطمئن شوید.");
+  }
+
+  if (res.status === 401 && auth) {
+    clearToken();
+    if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+      window.location.assign("/login");
+    }
+    throw new ApiError(401, "نشست شما منقضی شده است؛ لطفاً دوباره وارد شوید.");
+  }
+
+  const text = await res.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+
+  if (!res.ok) {
+    throw new ApiError(res.status, extractDetail(data, `خطای سرور (${res.status})`));
+  }
+  return data as T;
+}
+
+// ==========================================================================
+//  Types — بر اساس شکل واقعی پاسخ‌های بک‌اند (backend/app/api/*)
+// ==========================================================================
+
+export type Role = "admin" | "sales_manager" | "employee" | "technical_reviewer" | "readonly";
+
+export interface UserOut {
+  id: number;
+  username: string;
+  email: string;
+  full_name: string;
+  role: Role | string;
+  is_active: boolean;
+  expertise: string[];
+  notification_prefs: Record<string, string>;
+}
+
+export interface LoginResponse {
+  access_token: string;
+  token_type: string;
+  user: UserOut;
+}
+
+// ---------------------------------------------------------------- dashboard
+export interface ConnectorHealth {
+  key: string;
+  name_fa: string;
+  status: string;
+  last_sync_at: string | null;
+  last_error: string;
+  opportunities: number;
+}
+
+export interface DashboardStats {
+  total_opportunities: number;
+  new_today: number;
+  duplicates: number;
+  qualified_leads: number;
+  high_priority: number;
+  proposals_generated: number;
+  proposals_awaiting_approval: number;
+  proposals_submitted: number;
+  submission_failures: number;
+  customer_replies_today: number;
+  active_negotiations: number;
+  won_projects: number;
+  lost_projects: number;
+  open_escalations: number;
+  estimated_pipeline_value_irr: number;
+  won_value_irr: number;
+  ai_usage_today: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    estimated_cost_usd: number;
+    calls: number;
+  };
+  connector_health: ConnectorHealth[];
+}
+
+export interface FunnelReport {
+  days: number;
+  funnel: {
+    discovered: number;
+    qualified: number;
+    proposals_generated: number;
+    proposals_submitted: number;
+    customer_replied: number;
+    negotiation: number;
+    meeting: number;
+    won: number;
+    lost: number;
+  };
+  conversion: {
+    discovery_to_qualified_pct: number;
+    qualified_to_proposal_pct: number;
+    proposal_to_submission_pct: number;
+    submission_to_reply_pct: number;
+    reply_to_won_pct: number;
+  };
+  stages: Record<string, number>;
+}
+
+export interface SourceConversion {
+  source: string;
+  name_fa: string;
+  discovered: number;
+  qualified: number;
+  submitted: number;
+  won: number;
+  qualification_rate_pct: number;
+}
+
+export interface LostReason {
+  reason: string;
+  count: number;
+}
+
+export interface TeamPerformance {
+  user_id: number;
+  username: string;
+  full_name: string;
+  role: string;
+  owned: number;
+  won: number;
+  escalations_resolved: number;
+}
+
+// ------------------------------------------------------------------ reports
+export interface ReportListItem {
+  id: number;
+  run_kind: string;
+  status: string;
+  started_at: string | null;
+  finished_at: string | null;
+  stats: Record<string, number | null>;
+  error_count: number;
+}
+
+export interface ReportDetail {
+  id: number;
+  run_kind: string;
+  status: string;
+  started_at: string | null;
+  finished_at: string | null;
+  stats: Record<string, unknown>;
+  per_source: Array<Record<string, unknown>>;
+  search_profiles_used: Array<Record<string, unknown> | string>;
+  opportunities: Array<Record<string, unknown>>;
+  proposals: Array<Record<string, unknown>>;
+  submissions: Array<Record<string, unknown>>;
+  new_responses: Array<Record<string, unknown>>;
+  escalations: Array<Record<string, unknown>>;
+  errors: unknown[];
+  recommendations_fa: string[];
+}
+
+// ------------------------------------------------------------ opportunities
+export interface OppBudget {
+  min: number | null;
+  max: number | null;
+  currency: string;
+}
+
+export interface OpportunityListItem {
+  id: number;
+  title: string;
+  description_excerpt: string;
+  url: string;
+  source: { key: string; name_fa: string };
+  score: number | null;
+  priority: string;
+  stage: string;
+  is_duplicate: boolean;
+  duplicate_of_id: number | null;
+  budget: OppBudget;
+  category: string;
+  skills: string[];
+  proposal_count: number | null;
+  published_at: string | null;
+  collected_at: string | null;
+  match_reason: string;
+  tags: string[];
+  owner: { id: number; name: string } | null;
+  proposal_status: string | null;
+  proposal_id: number | null;
+}
+
+export interface OpportunityList {
+  total: number;
+  page: number;
+  page_size: number;
+  items: OpportunityListItem[];
+}
+
+export interface AnalysisOut {
+  id: number;
+  model: string;
+  summary_fa: string;
+  real_need_fa: string;
+  business_problem_fa: string;
+  proposed_solution_fa: string;
+  matched_services: string[];
+  technologies: string[];
+  capability_match: string;
+  ambiguities: string[];
+  risks: string[];
+  upsell_opportunities: string[];
+  entry_strategy_fa: string;
+  worth_pursuing: boolean;
+  confidence: number;
+  assumptions: string[];
+  created_at: string | null;
+}
+
+export interface ScoreDimension {
+  key: string;
+  label_fa: string;
+  weight: number;
+  score: number;
+  earned: number;
+  explanation_fa: string;
+}
+
+export interface LeadScoreOut {
+  id: number;
+  total_score: number;
+  classification: string;
+  dimensions: ScoreDimension[];
+  explanation_fa: string;
+  scored_by: string;
+  created_at: string | null;
+}
+
+export interface ProposalOut {
+  id: number;
+  style: string;
+  content: string;
+  status: string;
+  char_limit: number | null;
+  budget_field: string;
+  duration_field: string;
+  validation_passed: boolean | null;
+  validation_issues: string[];
+  model: string;
+  created_at: string | null;
+}
+
+export interface SubmissionOut {
+  id: number;
+  status: string;
+  mode: string;
+  submitted_at: string | null;
+  external_ref: string;
+  result_url: string;
+  error_detail: string;
+}
+
+export interface OpportunityDetail extends OpportunityListItem {
+  description_raw: string;
+  external_ref: string;
+  external_status: string;
+  deadline: string | null;
+  raw_data_keys: string[];
+  customer: { id: number; name: string; url: string } | null;
+  duplicate_candidates: Array<{ opportunity_id: number; similarity: number; reason: string }>;
+  extra_source_links: Array<{
+    source_id: number;
+    url: string;
+    external_ref: string;
+    collected_at: string | null;
+  }>;
+  analyses: AnalysisOut[];
+  lead_scores: LeadScoreOut[];
+  proposals: ProposalOut[];
+  submissions: SubmissionOut[];
+  tasks: Array<{ id: number; title: string; due_at: string | null; status: string }>;
+  activity: Array<{
+    id: number;
+    action: string;
+    note: string;
+    detail: Record<string, unknown>;
+    created_at: string | null;
+  }>;
+}
+
+// ------------------------------------------------------------------ sources
+export interface AccountOut {
+  id: number;
+  label: string;
+  account_ref: string;
+  auth_method: string;
+  status: string;
+  expires_at: string | null;
+  last_checked_at: string | null;
+  last_error: string;
+}
+
+export interface SourceOut {
+  id: number;
+  key: string;
+  name: string;
+  name_fa: string;
+  integration_kind: string;
+  base_url: string;
+  is_enabled: boolean;
+  status: string;
+  config: Record<string, unknown>;
+  capabilities: Record<string, unknown>;
+  verified_capabilities: Record<string, unknown>;
+  schedule_minutes: number | null;
+  max_items_per_cycle: number;
+  rate_limit_per_minute: number;
+  last_sync_at: string | null;
+  last_error: string;
+  compliance_notes: string;
+  accounts: AccountOut[];
+}
+
+export interface AcceptanceRecord {
+  id: number;
+  source_id: number;
+  capability: string;
+  status: string;
+  tested_at: string | null;
+  evidence: Record<string, unknown>;
+  notes: string;
+}
+
+export interface AcceptanceRunReport {
+  source: string;
+  started_at: string;
+  gates: Array<{ gate: string; status: string; error?: string; [k: string]: unknown }>;
+  evidence?: Record<string, unknown>;
+  result?: string;
+}
+
+export interface SyncSummary {
+  source: string;
+  started_at: string;
+  collected: number;
+  duplicates: number;
+  unmatched: number;
+  errors: string[];
+}
+
+// ------------------------------------------------------------ conversations
+export interface ConversationListItem {
+  id: number;
+  source: { key: string; name_fa: string };
+  opportunity: { id: number; title: string; score: number | null } | null;
+  negotiation_stage: string;
+  human_takeover: boolean;
+  ai_enabled: boolean;
+  assigned_to: { id: number; name: string } | null;
+  last_message: {
+    direction: string;
+    content: string;
+    sent_at: string | null;
+    intent: string;
+  } | null;
+  last_message_at: string | null;
+  pending_questions: string[];
+  status: string;
+}
+
+export interface ConversationList {
+  total: number;
+  items: ConversationListItem[];
+}
+
+export interface MessageOut {
+  id: number;
+  direction: "inbound" | "outbound_ai" | "outbound_human" | "draft_ai" | string;
+  author_label: string;
+  content: string;
+  intent: string;
+  intent_confidence: number;
+  suggested_action: string;
+  status: string;
+  sent_at: string | null;
+  created_at: string | null;
+}
+
+export interface ConversationDetail extends ConversationListItem {
+  external_ref: string;
+  messages: MessageOut[];
+  opportunity_context: {
+    id: number;
+    title: string;
+    description: string;
+    url: string;
+    score: number | null;
+    stage: string;
+  } | null;
+  escalations: Array<{
+    id: number;
+    reason: string;
+    urgency: string;
+    status: string;
+    suggested_response: string;
+    created_at: string | null;
+  }>;
+}
+
+export interface EscalationOut {
+  id: number;
+  reason: string;
+  reason_fa: string;
+  urgency: string;
+  status: string;
+  payload: Record<string, unknown>;
+  suggested_response: string;
+  recommended_action_fa: string;
+  opportunity: { id: number; title: string; score: number | null; url: string } | null;
+  conversation_id: number | null;
+  assigned_to: number | null;
+  created_at: string | null;
+}
+
+// ---------------------------------------------------------------- campaigns
+export interface SearchProfileOut {
+  id: number;
+  name: string;
+  service_category: string;
+  is_active: boolean;
+  priority: number;
+  semantic_enabled: boolean;
+  exact_match_only: boolean;
+  languages: string[];
+  industries: string[];
+  source_keys: string[];
+  min_budget: number | null;
+  project_types: string[];
+  include_keywords: string[];
+  exclude_keywords: string[];
+  synonyms: string[];
+}
+
+export interface ProfileIn {
+  name: string;
+  service_category?: string;
+  is_active?: boolean;
+  priority?: number;
+  semantic_enabled?: boolean;
+  exact_match_only?: boolean;
+  languages?: string[];
+  industries?: string[];
+  source_keys?: string[];
+  min_budget?: number | null;
+  project_types?: string[];
+  include_keywords?: string[];
+  exclude_keywords?: string[];
+  synonyms?: string[];
+}
+
+// ----------------------------------------------------------------- pipeline
+export interface StageOut {
+  id: number;
+  key: string;
+  name_fa: string;
+  order: number;
+  is_won: boolean;
+  is_lost: boolean;
+  is_system: boolean;
+}
+
+export interface BoardColumn {
+  key: string;
+  name_fa: string;
+  is_won: boolean;
+  is_lost: boolean;
+  items: Array<{
+    id: number;
+    title: string;
+    score: number | null;
+    priority: string;
+    url: string;
+    owner: string | null;
+  }>;
+}
+
+export interface AssignmentItem {
+  id: number;
+  title: string;
+  score: number | null;
+  stage: string;
+  follow_up_at: string | null;
+}
+
+// -------------------------------------------------------------------- admin
+export interface ServiceOut {
+  id: number;
+  category: string;
+  name_fa: string;
+  name_en: string;
+  description: string;
+  related_services: string[];
+  is_active: boolean;
+}
+
+export interface PortfolioOut {
+  id: number;
+  title: string;
+  description: string;
+  url: string;
+  verified: boolean;
+}
+
+export interface CompanyProfileOut {
+  id: number;
+  legal_name: string;
+  brand_name: string;
+  brand_name_fa: string;
+  description: string;
+  communication_identity: string;
+  approved_statements: string[];
+  contact_info: Record<string, unknown>;
+  pricing_policy: Record<string, unknown>;
+  team_info: unknown[];
+  services: ServiceOut[];
+  portfolio: PortfolioOut[];
+}
+
+export interface ProviderOut {
+  id: number;
+  name: string;
+  kind: string;
+  base_url: string;
+  is_enabled: boolean;
+  has_key: boolean;
+  health_status: string;
+  last_checked_at: string | null;
+  last_error: string;
+}
+
+export interface ModelOut {
+  id: number;
+  provider_id: number;
+  model_name: string;
+  task: string;
+  priority: number;
+  is_fallback: boolean;
+  max_tokens: number;
+  temperature: number;
+  cost_per_1k_input: number;
+  cost_per_1k_output: number;
+  is_enabled: boolean;
+}
+
+export interface PolicyOut {
+  id: number;
+  scope: string;
+  scope_ref: string;
+  approval_mode: string;
+  auto_submit_enabled: boolean;
+  min_score_auto_submit: number;
+  max_auto_submits_per_day: number;
+  auto_reply_intents: string[];
+  conversation_auto_enabled: boolean;
+  followup_enabled: boolean;
+  followup_intervals_hours: number[];
+  max_followups: number;
+  daily_action_limits: Record<string, unknown>;
+  is_active: boolean;
+}
+
+export interface SettingsOut {
+  scoring_weights: Record<string, number>;
+  daily_run: { hour: number; minute: number; enabled: boolean };
+  telegram_bot: { enabled: boolean; chat_id: string; has_token: boolean };
+}
+
+export interface AuditLogOut {
+  id: number;
+  action: string;
+  entity_type: string;
+  entity_id: number | null;
+  user: string | null;
+  created_at: string | null;
+  detail: Record<string, unknown>;
+}
+
+export interface UsageSummary {
+  days: number;
+  by_task: Array<{
+    task: string;
+    agent: string;
+    prompt_tokens: number;
+    completion_tokens: number;
+    estimated_cost: number;
+    calls: number;
+  }>;
+  total_cost: number;
+  total_calls: number;
+}
+
+// --------------------------------------------------------------- operations
+export interface OperationsStatus {
+  scheduler_jobs: Array<{ id: string; name: string; next_run: string; trigger: string }>;
+  scheduler_enabled: boolean;
+  daily_run_schedule: { hour: number | null; minute: number | null; enabled: boolean };
+  daily_run_in_progress: boolean;
+  daily_run_job_id: number | null;
+}
+
+export interface JobOut {
+  id: number;
+  kind: string;
+  status: string;
+  attempts: number;
+  lock_key: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  last_error: string;
+  payload: Record<string, unknown>;
+  result: Record<string, unknown>;
+}
+
+// ------------------------------------------------------------ notifications
+export interface NotificationOut {
+  id: number;
+  channel: string;
+  type: string;
+  title: string;
+  body: string;
+  link: string;
+  urgency: string;
+  status: string;
+  created_at: string | null;
+  sent_at: string | null;
+}
+
+export interface NotificationList {
+  total: number;
+  items: NotificationOut[];
+}
+
+export interface NotificationPrefs {
+  inapp: string;
+  email: string;
+  telegram: string;
+}
+
+// ==========================================================================
+//  Resource helpers
+// ==========================================================================
+
+export const api = {
+  auth: {
+    login: (username: string, password: string) =>
+      request<LoginResponse>("/auth/login", {
+        method: "POST",
+        body: { username, password },
+        auth: false,
+      }),
+    me: () => request<UserOut>("/auth/me"),
+    listUsers: () => request<UserOut[]>("/auth/users"),
+    createUser: (body: {
+      username: string;
+      email: string;
+      password: string;
+      full_name?: string;
+      role?: string;
+      expertise?: string[];
+    }) => request<UserOut>("/auth/users", { method: "POST", body }),
+    updateUser: (
+      id: number,
+      body: {
+        full_name?: string;
+        role?: string;
+        is_active?: boolean;
+        expertise?: string[];
+        password?: string;
+        notification_prefs?: Record<string, string>;
+      }
+    ) => request<UserOut>(`/auth/users/${id}`, { method: "PATCH", body }),
+  },
+
+  dashboard: {
+    stats: () => request<DashboardStats>("/dashboard/stats"),
+    funnel: (days = 90) => request<FunnelReport>("/dashboard/funnel", { query: { days } }),
+    sourceConversion: (days = 90) =>
+      request<SourceConversion[]>("/dashboard/source-conversion", { query: { days } }),
+    lostReasons: () => request<LostReason[]>("/dashboard/lost-reasons"),
+    teamPerformance: (days = 90) =>
+      request<TeamPerformance[]>("/dashboard/team-performance", { query: { days } }),
+  },
+
+  reports: {
+    list: (limit = 30) => request<ReportListItem[]>("/reports", { query: { limit } }),
+    get: (id: number | string) => request<ReportDetail>(`/reports/${id}`),
+  },
+
+  opportunities: {
+    list: (params: {
+      q?: string;
+      source?: string;
+      stage?: string;
+      priority?: string;
+      min_score?: number;
+      include_duplicates?: boolean;
+      include_unmatched?: boolean;
+      owner_id?: number;
+      page?: number;
+      page_size?: number;
+    }) => request<OpportunityList>("/opportunities", { query: params as Record<string, string | number | boolean> }),
+    get: (id: number | string) => request<OpportunityDetail>(`/opportunities/${id}`),
+    moveStage: (id: number, stage: string, lost_reason = "", note = "") =>
+      request<{ id: number; stage: string }>(`/opportunities/${id}/stage`, {
+        method: "POST",
+        body: { stage, lost_reason, note },
+      }),
+    addNote: (id: number, note: string) =>
+      request<{ ok: boolean }>(`/opportunities/${id}/notes`, { method: "POST", body: { note } }),
+    addTask: (id: number, title: string, description = "", due_at?: string | null) =>
+      request<{ id: number }>(`/opportunities/${id}/tasks`, {
+        method: "POST",
+        body: { title, description, due_at: due_at ?? null },
+      }),
+    merge: (keep_id: number, merge_ids: number[]) =>
+      request<{ ok: boolean }>("/opportunities/merge", { method: "POST", body: { keep_id, merge_ids } }),
+    analyze: (id: number) =>
+      request<{ analysis: AnalysisOut; score: LeadScoreOut }>(`/opportunities/${id}/analyze`, {
+        method: "POST",
+      }),
+    generateProposal: (id: number) =>
+      request<ProposalOut>(`/opportunities/${id}/generate-proposal`, { method: "POST" }),
+    proposalDecision: (
+      proposalId: number,
+      decision: "approve" | "reject",
+      edited_content?: string | null,
+      reason = ""
+    ) =>
+      request<ProposalOut>(`/opportunities/proposals/${proposalId}/decision`, {
+        method: "POST",
+        body: { decision, reason, ...(edited_content != null ? { edited_content } : {}) },
+      }),
+    submitProposal: (proposalId: number) =>
+      request<{
+        id: number;
+        status: string;
+        external_ref: string;
+        result_url: string;
+        error_detail: string;
+      }>(`/opportunities/proposals/${proposalId}/submit`, { method: "POST" }),
+  },
+
+  sources: {
+    list: () => request<SourceOut[]>("/sources"),
+    update: (
+      id: number,
+      body: {
+        is_enabled?: boolean;
+        config?: Record<string, unknown>;
+        schedule_minutes?: number | null;
+        max_items_per_cycle?: number;
+        rate_limit_per_minute?: number;
+        capabilities?: Record<string, unknown>;
+        compliance_notes?: string;
+      }
+    ) => request<SourceOut>(`/sources/${id}`, { method: "PATCH", body }),
+    test: (id: number) =>
+      request<{ ok: boolean; result?: Record<string, unknown>; error?: string }>(
+        `/sources/${id}/test`,
+        { method: "POST" }
+      ),
+    runAcceptance: (id: number) =>
+      request<AcceptanceRunReport>(`/sources/${id}/acceptance`, { method: "POST" }),
+    acceptance: (id: number) => request<AcceptanceRecord[]>(`/sources/${id}/acceptance`),
+    sync: (id: number) => request<SyncSummary>(`/sources/${id}/sync`, { method: "POST" }),
+    createAccount: (
+      id: number,
+      body: { label?: string; auth_method?: string; credentials: Record<string, string>; expires_at?: string | null }
+    ) => request<AccountOut>(`/sources/${id}/accounts`, { method: "POST", body }),
+    verifyAccount: (accountId: number) =>
+      request<{ ok: boolean; result?: Record<string, unknown>; error?: string }>(
+        `/sources/accounts/${accountId}/verify`,
+        { method: "POST" }
+      ),
+    revokeAccount: (accountId: number) =>
+      request<{ ok: boolean }>(`/sources/accounts/${accountId}/revoke`, { method: "POST" }),
+    manualLead: (body: { url: string; title: string; description: string; customer_name?: string; source_key?: string }) =>
+      request<{ outcome: string; opportunity_id: number | null }>("/sources/manual-lead", {
+        method: "POST",
+        body,
+      }),
+  },
+
+  conversations: {
+    list: (params: { takeover?: boolean; assigned_to_me?: boolean; page?: number; page_size?: number }) =>
+      request<ConversationList>("/conversations", { query: params as Record<string, string | number | boolean> }),
+    get: (id: number | string) => request<ConversationDetail>(`/conversations/${id}`),
+    takeover: (id: number) =>
+      request<{ ok: boolean; human_takeover: boolean }>(`/conversations/${id}/takeover`, { method: "POST" }),
+    release: (id: number) =>
+      request<{ ok: boolean; human_takeover: boolean }>(`/conversations/${id}/release`, { method: "POST" }),
+    sendMessage: (id: number, content: string, message_id?: number | null) =>
+      request<{ id: number; status: string }>(`/conversations/${id}/messages`, {
+        method: "POST",
+        body: { content, message_id: message_id ?? null },
+      }),
+    sendDraft: (convId: number, messageId: number) =>
+      request<{ sent_as: string; id?: number; ok?: boolean }>(
+        `/conversations/${convId}/messages/${messageId}/send-draft`,
+        { method: "POST" }
+      ),
+    assign: (id: number, user_id: number) =>
+      request<{ ok: boolean }>(`/conversations/${id}/assign`, { method: "POST", body: { user_id } }),
+  },
+
+  escalations: {
+    list: (status = "open", limit = 50) =>
+      request<EscalationOut[]>("/escalations", { query: { status, limit } }),
+    act: (id: number, status: "acknowledged" | "resolved", note = "") =>
+      request<{ ok: boolean; status: string }>(`/escalations/${id}`, {
+        method: "POST",
+        body: { status, note },
+      }),
+  },
+
+  campaigns: {
+    list: () => request<SearchProfileOut[]>("/campaigns"),
+    create: (body: ProfileIn) => request<SearchProfileOut>("/campaigns", { method: "POST", body }),
+    update: (id: number, body: ProfileIn) =>
+      request<SearchProfileOut>(`/campaigns/${id}`, { method: "PUT", body }),
+    remove: (id: number) => request<{ ok: boolean }>(`/campaigns/${id}`, { method: "DELETE" }),
+  },
+
+  pipeline: {
+    stages: () => request<StageOut[]>("/pipeline/stages"),
+    createStage: (name_fa: string, order = 99) =>
+      request<{ id: number; key: string; name_fa: string }>("/pipeline/stages", {
+        method: "POST",
+        body: { name_fa, order },
+      }),
+    deleteStage: (id: number) =>
+      request<{ ok: boolean }>(`/pipeline/stages/${id}`, { method: "DELETE" }),
+    board: () => request<BoardColumn[]>("/pipeline/board"),
+    assignments: () => request<AssignmentItem[]>("/pipeline/assignments"),
+    setOwner: (oppId: number, owner_id: number | null) =>
+      request<{ ok: boolean }>(`/pipeline/opportunities/${oppId}/owner`, {
+        method: "POST",
+        body: { owner_id },
+      }),
+  },
+
+  notifications: {
+    list: (params: { unread_only?: boolean; limit?: number; offset?: number }) =>
+      request<NotificationList>("/notifications", { query: params as Record<string, boolean | number> }),
+    unreadCount: () => request<{ unread: number }>("/notifications/unread-count"),
+    markRead: (id: number) => request<{ ok: boolean }>(`/notifications/${id}/read`, { method: "POST" }),
+    markAllRead: () => request<{ ok: boolean; updated: number }>("/notifications/read-all", { method: "POST" }),
+    getPrefs: () => request<NotificationPrefs>("/notifications/preferences"),
+    setPrefs: (body: Partial<NotificationPrefs>) =>
+      request<{ ok: boolean; preferences: Record<string, string> }>("/notifications/preferences", {
+        method: "PUT",
+        body,
+      }),
+  },
+
+  operations: {
+    dailyRun: () =>
+      request<{ started: boolean; message: string }>("/operations/daily-run", { method: "POST" }),
+    followupScan: () =>
+      request<{ started: boolean; message: string }>("/operations/followup-scan", { method: "POST" }),
+    status: () => request<OperationsStatus>("/operations/status"),
+    jobs: (limit = 50, kind?: string) =>
+      request<JobOut[]>("/operations/jobs", { query: { limit, kind } }),
+  },
+
+  admin: {
+    companyProfile: () => request<CompanyProfileOut>("/admin/company-profile"),
+    updateCompanyProfile: (body: Record<string, unknown>) =>
+      request<{ ok: boolean; id: number }>("/admin/company-profile", { method: "PATCH", body }),
+    services: () => request<ServiceOut[]>("/admin/services"),
+    createService: (body: Record<string, unknown>) =>
+      request<{ id: number }>("/admin/services", { method: "POST", body }),
+    updateService: (id: number, body: Record<string, unknown>) =>
+      request<{ ok: boolean }>(`/admin/services/${id}`, { method: "PATCH", body }),
+    deleteService: (id: number) => request<{ ok: boolean }>(`/admin/services/${id}`, { method: "DELETE" }),
+    portfolio: () => request<PortfolioOut[]>("/admin/portfolio"),
+    createPortfolio: (body: Record<string, unknown>) =>
+      request<{ id: number }>("/admin/portfolio", { method: "POST", body }),
+    updatePortfolio: (id: number, body: Record<string, unknown>) =>
+      request<{ ok: boolean }>(`/admin/portfolio/${id}`, { method: "PATCH", body }),
+    deletePortfolio: (id: number) => request<{ ok: boolean }>(`/admin/portfolio/${id}`, { method: "DELETE" }),
+    providers: () => request<ProviderOut[]>("/admin/ai/providers"),
+    createProvider: (body: Record<string, unknown>) =>
+      request<{ id: number }>("/admin/ai/providers", { method: "POST", body }),
+    updateProvider: (id: number, body: Record<string, unknown>) =>
+      request<{ ok: boolean }>(`/admin/ai/providers/${id}`, { method: "PATCH", body }),
+    deleteProvider: (id: number) => request<{ ok: boolean }>(`/admin/ai/providers/${id}`, { method: "DELETE" }),
+    healthCheck: () =>
+      request<{ results: Array<Record<string, unknown>> }>("/admin/ai/providers/health-check", {
+        method: "POST",
+      }),
+    usage: (days = 30) => request<UsageSummary>("/admin/ai/usage", { query: { days } }),
+    models: () => request<ModelOut[]>("/admin/ai/models"),
+    createModel: (body: Record<string, unknown>) =>
+      request<{ id: number }>("/admin/ai/models", { method: "POST", body }),
+    updateModel: (id: number, body: Record<string, unknown>) =>
+      request<{ ok: boolean }>(`/admin/ai/models/${id}`, { method: "PATCH", body }),
+    deleteModel: (id: number) => request<{ ok: boolean }>(`/admin/ai/models/${id}`, { method: "DELETE" }),
+    policies: () => request<PolicyOut[]>("/admin/automation-policies"),
+    createPolicy: (body: Record<string, unknown>) =>
+      request<{ id: number }>("/admin/automation-policies", { method: "POST", body }),
+    updatePolicy: (id: number, body: Record<string, unknown>) =>
+      request<{ ok: boolean }>(`/admin/automation-policies/${id}`, { method: "PATCH", body }),
+    deletePolicy: (id: number) =>
+      request<{ ok: boolean }>(`/admin/automation-policies/${id}`, { method: "DELETE" }),
+    settings: () => request<SettingsOut>("/admin/settings"),
+    setScoringWeights: (weights: Record<string, number>) =>
+      request<{ ok: boolean; scoring_weights: Record<string, number> }>("/admin/settings/scoring-weights", {
+        method: "PUT",
+        body: { weights },
+      }),
+    setDailyRun: (hour: number, minute: number, enabled: boolean) =>
+      request<{ ok: boolean; daily_run: SettingsOut["daily_run"] }>("/admin/settings/daily-run", {
+        method: "PUT",
+        body: { hour, minute, enabled },
+      }),
+    setTelegramBot: (body: { bot_token?: string | null; chat_id?: string | null; enabled: boolean }) =>
+      request<{ ok: boolean; telegram_bot: SettingsOut["telegram_bot"] }>("/admin/settings/telegram-bot", {
+        method: "PUT",
+        body,
+      }),
+    auditLogs: (limit = 200, action?: string) =>
+      request<AuditLogOut[]>("/admin/audit-logs", { query: { limit, action } }),
+    acceptance: () => request<{ sources: AcceptanceRecord[] }>("/admin/acceptance"),
+  },
+};

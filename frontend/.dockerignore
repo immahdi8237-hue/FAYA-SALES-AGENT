@@ -1,0 +1,24 @@
+# Dependencies and build artifacts are (re)created inside the image
+node_modules
+.next
+out
+build
+
+# Environment files — never bake secrets into the image
+.env
+.env.local
+.env*.local
+
+# Logs and OS noise
+npm-debug.log*
+yarn-error.log*
+.DS_Store
+
+# Editor / tooling
+.vscode
+.idea
+*.tsbuildinfo
+
+# Docker files themselves
+Dockerfile
+.dockerignore
