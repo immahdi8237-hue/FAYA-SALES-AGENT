@@ -163,12 +163,15 @@ users, and admin. It consumes the **real** API (Bearer auth, role-aware navigati
   [CONNECTORS](CONNECTORS.md), [INTEGRATIONS](INTEGRATIONS.md),
   [BACKUP_RESTORE](BACKUP_RESTORE.md), [TESTING](TESTING.md),
   [TROUBLESHOOTING](TROUBLESHOOTING.md), and this report.
-- 118-test automated suite and a regenerable OpenAPI snapshot.
+- 128-test automated suite and a regenerable OpenAPI snapshot.
 
 **Bottom line:** the platform is implemented end to end and verified offline (boots, migrates,
-118 tests pass, 95 endpoints, full daily-run pipeline). Karlancer discovery is now verified against
+128 tests pass, 95 endpoints, full daily-run pipeline). Karlancer discovery is now verified against
 the **live** site — a real sync collected genuine project leads (title, budget, URL) in ~27s with no
-fabrication. The customer-conversation pipeline is verified end to end on the sanctioned synthetic
+fabrication. The generic website crawler (`website_generic`) is likewise verified **live** against
+ParsCoders' public, robots-permitted skill boards: a real sync collected 40 genuine project leads
+across 13 categories with zero errors, honoring robots.txt, per-host rate limits, `Retry-After`-aware
+backoff and conditional GET. The customer-conversation pipeline is verified end to end on the sanctioned synthetic
 adapter: inbound message → honest escalation when AI is unconfigured → human-takeover invariant →
 gated outbound send; a new acceptance gate now verifies `read_replies`/`send_reply` (auto-verified
 only for the synthetic adapter — a real platform's send still requires a manual-approved test).

@@ -1,11 +1,13 @@
 # Testing Documentation
 
-The backend has an automated **pytest** suite of **118 tests** covering the safety-critical logic:
+The backend has an automated **pytest** suite of **128 tests** covering the safety-critical logic:
 Persian normalization, credential security, deduplication, scoring, submission gates, the CRM
 pipeline, keyword matching, the daily-run orchestrator, the HTTP API (auth + RBAC), the outbound
 HTTP client factory (proxy-env immunity), the guarded TEST-ONLY proposal path, the customer
-conversation pipeline (acceptance gate, honest no-AI escalation, human-takeover invariant), and
-branding settings (public read, admin-only write, logo-URL XSS hardening).
+conversation pipeline (acceptance gate, honest no-AI escalation, human-takeover invariant),
+branding settings (public read, admin-only write, logo-URL XSS hardening), and the generic website
+crawler (robots.txt respect, Retry-After-aware retries, conditional GET, depth-limited same-origin
+discovery, dedup — all via `httpx.MockTransport`, no network).
 
 ## Running the tests
 
@@ -13,7 +15,7 @@ branding settings (public read, admin-only write, logo-URL XSS hardening).
 cd backend
 source .venv/Scripts/activate        # Windows Git Bash  (or: source .venv/bin/activate)
 pip install -r requirements-dev.txt  # first time only
-pytest -q                            # 118 passed
+pytest -q                            # 128 passed
 ```
 
 Useful variants:
@@ -47,6 +49,7 @@ or real credentials are required, and no external platform is contacted.
 | `test_submission_gates.py` | 15 | `can_auto_submit` policy gates, verified-capability requirement, idempotency keys, "confirmed only on platform ack", approval-mode enforcement. |
 | `test_api.py` | 12 | Login, `401`/`403` guards, admin-only routes, credential-never-exposed assertions on source/account/provider responses. |
 | `test_security.py` | 10 | Password hashing/verify, JWT create/decode, Fernet encrypt/decrypt round-trips, secrets never leak as plaintext. |
+| `test_website_crawler.py` | 10 | Generic website crawler via `httpx.MockTransport` (no network): robots.txt `Disallow` honored and surfaced as an error with zero items; 429/503 retried honoring `Retry-After`, exhaustion records an error without fabricating items; conditional GET (`ETag`→`If-None-Match`→`304`) reuses the cached body; depth-limited same-origin discovery; off-origin links never followed; duplicate anchors collapse to one opportunity. |
 | `test_keyword_engine.py` | 8 | Include/exclude keyword matching, exclusion wins, profile source scoping, semantic-pass gating. |
 | `test_dedup.py` | 7 | URL/dedup hashing, Jaccard similarity, auto-merge (≥0.92) vs candidate (≥0.75), duplicate linking preserves source links. |
 | `test_scoring.py` | 7 | Weighted 0–100 scoring (25/20/20/10/10/10/5), classification thresholds, heuristic fallback, AI budget-guard behavior. |

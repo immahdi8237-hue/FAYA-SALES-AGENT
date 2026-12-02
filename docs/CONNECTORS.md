@@ -38,7 +38,7 @@ Legend — **D** = declared in seed data · **I** = connector method implemented
 | `linkedin` | لینکدین | partial (manual/semi-manual) | No automation | D (returns none) | — | — | — | LinkedIn restricts automation. Ingest leads manually via `POST /api/sources/manual-lead`. |
 | `telegram` | تلگرام | official_api | **Yes** (api_id/api_hash) | D·I | D | — | — | Public channels/groups only, via MTProto. No unsolicited mass messaging. |
 | `rss_generic` | فیدهای RSS عمومی | public_readonly | No | D·I | D·I | — | — | Read public RSS/Atom feeds; add feed URLs in the source `config`. |
-| `website_generic` | پایش وب‌سایت (مناقصات/آگهی‌ها) | public_readonly | No | D·I | D·I | — | — | Watches public listing/tender pages; **respects robots.txt** and rate limits. |
+| `website_generic` | خزنده وب‌سایت (مناقصات/آگهی‌ها) | public_readonly | No | D·I | D·I | — | — | Bounded, polite crawler of public listing/tender boards: depth-limited same-origin discovery + pagination, **respects robots.txt (Disallow + Crawl-delay)** and per-host rate limits, `Retry-After`-aware backoff on 429/5xx, conditional GET (ETag/Last-Modified). Verified live against ParsCoders public skill boards. |
 | `test_adapter` | آداپتر تست (فقط تست) | test_only | No | D·I | D·I | D·I | D·I / D·I | **Internal only.** Validates the framework and acceptance pipeline without touching real platforms. Produces no real production data. |
 
 ### Implemented connector methods (source of truth)

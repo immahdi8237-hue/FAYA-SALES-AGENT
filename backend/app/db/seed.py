@@ -115,12 +115,24 @@ DEFAULT_SOURCES = [
                            authenticate_account=False, submit_proposal=False, read_proposal_status=False,
                            read_replies=False, send_reply=False, monitor_updates=True, scheduled_execution=True),
          compliance_notes="خواندن فقط از فیدهای عمومی."),
-    dict(key="website_generic", name="Generic website watcher", name_fa="پایش وب‌سایت (مناقصات/آگهی‌ها)", base_url="",
+    dict(key="website_generic", name="Generic website crawler", name_fa="خزنده وب‌سایت (مناقصات/آگهی‌ها)", base_url="",
          integration_kind="public_readonly", schedule_minutes=180,
          capabilities=dict(search_opportunities=True, read_details=True, read_public_customer=False,
                            authenticate_account=False, submit_proposal=False, read_proposal_status=False,
                            read_replies=False, send_reply=False, monitor_updates=True, scheduled_execution=True),
-         compliance_notes="فقط صفحات عمومی؛ احترام به robots.txt و نرخ درخواست."),
+         config=dict(
+             crawl=dict(max_depth=1, max_pages=30, timeout=30, respect_robots=True),
+             pages=[
+                 dict(url=f"https://parscoders.com/project/skills/{slug}",
+                      item_selector=".project-list-item", title_selector="h6 a",
+                      link_selector="h6 a", desc_selector=".project-info",
+                      max_depth=0, max_links=0)
+                 for slug in ("website-design", "wordpress", "programming", "python",
+                              "javascript", "php", "android", "ios", "artificial-intelligence",
+                              "machine-learning", "crm", "seo", "telegram-bot")
+             ],
+         ),
+         compliance_notes="فقط صفحات عمومی؛ خزنده محدود به همان دامنه با احترام به robots.txt (Disallow و Crawl-delay)، نرخ درخواست هر میزبان، تلاش مجدد با Retry-After و GET شرطی. عبور از کپچا/ضدربات ممنوع."),
     dict(key="test_adapter", name="Test adapter (TEST ONLY)", name_fa="آداپتر تست (فقط تست)", base_url="",
          integration_kind="unavailable", schedule_minutes=None,
          capabilities=dict(search_opportunities=True, read_details=True, read_public_customer=True,
