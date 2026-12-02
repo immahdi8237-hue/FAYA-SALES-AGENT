@@ -163,11 +163,15 @@ users, and admin. It consumes the **real** API (Bearer auth, role-aware navigati
   [CONNECTORS](CONNECTORS.md), [INTEGRATIONS](INTEGRATIONS.md),
   [BACKUP_RESTORE](BACKUP_RESTORE.md), [TESTING](TESTING.md),
   [TROUBLESHOOTING](TROUBLESHOOTING.md), and this report.
-- 100-test automated suite and a regenerable OpenAPI snapshot.
+- 104-test automated suite and a regenerable OpenAPI snapshot.
 
 **Bottom line:** the platform is implemented end to end and verified offline (boots, migrates,
-100 tests pass, 93 endpoints, full daily-run pipeline). Karlancer discovery is now verified against
+104 tests pass, 93 endpoints, full daily-run pipeline). Karlancer discovery is now verified against
 the **live** site — a real sync collected genuine project leads (title, budget, URL) in ~27s with no
-fabrication. Turning on *live external submissions* remains a configuration + authorization step
-that deliberately requires your real credentials and an approved test — it is not something the
-system will fake or force.
+fabrication. The customer-conversation pipeline is verified end to end on the sanctioned synthetic
+adapter: inbound message → honest escalation when AI is unconfigured → human-takeover invariant →
+gated outbound send; a new acceptance gate now verifies `read_replies`/`send_reply` (auto-verified
+only for the synthetic adapter — a real platform's send still requires a manual-approved test).
+Turning on *live external submissions* and *genuine AI replies to employers* remains a
+configuration + authorization step that deliberately requires your real credentials (an AI provider
+key, and per-platform login) and an approved test — it is not something the system will fake or force.

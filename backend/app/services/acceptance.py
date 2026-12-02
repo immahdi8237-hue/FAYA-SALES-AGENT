@@ -167,6 +167,44 @@ async def run_acceptance(db: Session, source: Source) -> dict:
         record_acceptance(db, source, "proposal", "skipped", {}, "AI پیکربندی نشده است")
         report["gates"].append({"gate": "proposal", "status": "skipped", "reason": "AI not configured"})
 
+    # Gate 9: conversation capabilities. read_replies is verified by actually reading the
+    # connector's conversations. send_reply is auto-verified ONLY for synthetic/test-only
+    # adapters; for real platforms it stays untested and requires an explicit manual-approved
+    # send (mirroring submission gating — never send to a real employer just to prove it works).
+    is_synthetic = source.key == "test_adapter"
+    declares_conv = bool((connector.capabilities or {}).get("read_replies")) \
+        or bool((connector.capabilities or {}).get("send_reply"))
+    if declares_conv or is_synthetic:
+        try:
+            snaps = await connector.read_conversations()
+            record_acceptance(db, source, "read_replies", "passed",
+                              {"conversations": len(snaps),
+                               "sample_refs": [s.external_ref for s in snaps[:3]]})
+            report["gates"].append({"gate": "read_replies", "status": "passed",
+                                    "conversations": len(snaps)})
+        except CapabilityNotSupportedError:
+            report["gates"].append({"gate": "read_replies", "status": "unsupported"})
+        except (AuthRequiredError, ConnectorError) as exc:
+            record_acceptance(db, source, "read_replies", "failed", {"error": str(exc)[:300]})
+            report["gates"].append({"gate": "read_replies", "status": "failed", "error": str(exc)[:200]})
+
+        if is_synthetic:
+            try:
+                probe = await connector.send_reply("__acceptance_probe__", "پروب تست پذیرش")
+                if probe.success:
+                    record_acceptance(db, source, "send_reply", "passed",
+                                      {"test_only": True, "external_ref": probe.external_ref})
+                    report["gates"].append({"gate": "send_reply", "status": "passed", "test_only": True})
+                else:
+                    report["gates"].append({"gate": "send_reply", "status": "failed",
+                                            "error": probe.error})
+            except (CapabilityNotSupportedError, ConnectorError) as exc:
+                report["gates"].append({"gate": "send_reply", "status": "failed", "error": str(exc)[:200]})
+        else:
+            record_acceptance(db, source, "send_reply", "untested",
+                              {"note": "ارسال پاسخ واقعی فقط با تست دستی تأییدشده توسط مدیر"})
+            report["gates"].append({"gate": "send_reply", "status": "requires_manual_approved_test"})
+
     # Gate 10: submission — never auto-tested; requires explicit admin-approved manual test
     record_acceptance(db, source, "submission", "untested",
                       {"note": "ارسال واقعی فقط از طریق تست دستی تأییدشده توسط مدیر (addendum §6)"})
