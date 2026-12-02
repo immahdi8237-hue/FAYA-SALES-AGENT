@@ -1,10 +1,11 @@
 # Testing Documentation
 
-The backend has an automated **pytest** suite of **104 tests** covering the safety-critical logic:
+The backend has an automated **pytest** suite of **118 tests** covering the safety-critical logic:
 Persian normalization, credential security, deduplication, scoring, submission gates, the CRM
 pipeline, keyword matching, the daily-run orchestrator, the HTTP API (auth + RBAC), the outbound
-HTTP client factory (proxy-env immunity), the guarded TEST-ONLY proposal path, and the customer
-conversation pipeline (acceptance gate, honest no-AI escalation, human-takeover invariant).
+HTTP client factory (proxy-env immunity), the guarded TEST-ONLY proposal path, the customer
+conversation pipeline (acceptance gate, honest no-AI escalation, human-takeover invariant), and
+branding settings (public read, admin-only write, logo-URL XSS hardening).
 
 ## Running the tests
 
@@ -12,7 +13,7 @@ conversation pipeline (acceptance gate, honest no-AI escalation, human-takeover 
 cd backend
 source .venv/Scripts/activate        # Windows Git Bash  (or: source .venv/bin/activate)
 pip install -r requirements-dev.txt  # first time only
-pytest -q                            # 104 passed
+pytest -q                            # 118 passed
 ```
 
 Useful variants:
@@ -55,6 +56,7 @@ or real credentials are required, and no external platform is contacted.
 | `test_test_proposal.py` | 4 | Guarded TEST-ONLY proposal path: labeled `test-template` artifact for `test_adapter` only; real sources get an honest `503` and no fabricated proposal row. |
 | `test_http_client.py` | 4 | Outbound HTTP factory is immune to the `NO_PROXY=[::1]` `InvalidURL` crash (sync + async), and honors explicit overrides. |
 | `test_conversation_flow.py` | 4 | Conversation acceptance gate verifies `read_replies`/`send_reply` for the synthetic adapter only (never auto-verifies a real platform's send); inbound message escalates honestly with no fabricated reply when AI is unconfigured; human-takeover invariant blocks AI sending and resumes it on release. |
+| `test_branding.py` | 14 | Branding settings: public unauthenticated read returns defaults; admin-only write (`403` for non-admin); logo-URL hardening rejects `javascript:`, `data:text/html`, `data:image/svg+xml` and protocol-relative URLs while allowing relative/`data:image/*`/`https`; rejected writes do not persist; empty values resolve back to defaults. |
 
 ## What the tests deliberately assert about safety
 

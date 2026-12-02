@@ -666,6 +666,14 @@ export interface SettingsOut {
   telegram_bot: { enabled: boolean; chat_id: string; has_token: boolean };
 }
 
+export interface BrandingOut {
+  company_name: string;
+  tagline: string;
+  login_title: string;
+  login_tagline: string;
+  logo_url: string;
+}
+
 export interface AuditLogOut {
   id: number;
   action: string;
@@ -770,6 +778,11 @@ export const api = {
         notification_prefs?: Record<string, string>;
       }
     ) => request<UserOut>(`/auth/users/${id}`, { method: "PATCH", body }),
+  },
+
+  // public, unauthenticated — used by the login screen and app shell before auth
+  branding: {
+    get: () => request<BrandingOut>("/branding", { auth: false }),
   },
 
   dashboard: {
@@ -1017,6 +1030,11 @@ export const api = {
       }),
     setTelegramBot: (body: { bot_token?: string | null; chat_id?: string | null; enabled: boolean }) =>
       request<{ ok: boolean; telegram_bot: SettingsOut["telegram_bot"] }>("/admin/settings/telegram-bot", {
+        method: "PUT",
+        body,
+      }),
+    setBranding: (body: Partial<BrandingOut>) =>
+      request<{ ok: boolean; branding: BrandingOut }>("/admin/settings/branding", {
         method: "PUT",
         body,
       }),

@@ -2,13 +2,15 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Lock, Sparkles, UserRound } from "lucide-react";
+import { Lock, UserRound } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import { BrandLogo, useBranding } from "@/lib/branding";
 import { ApiError } from "@/lib/api";
 import { Spinner } from "@/components/Loading";
 
 export default function LoginPage() {
   const { login, user, loading } = useAuth();
+  const { branding } = useBranding();
   const router = useRouter();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -38,15 +40,13 @@ export default function LoginPage() {
     <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-100 via-white to-indigo-50 p-4 dark:from-[#0b1220] dark:via-slate-950 dark:to-indigo-950/40">
       <div className="w-full max-w-md">
         <div className="mb-6 flex flex-col items-center gap-3 text-center">
-          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-600 text-white shadow-lg shadow-primary-600/25">
-            <Sparkles size={26} aria-hidden />
-          </span>
+          <BrandLogo className="h-20 w-20 shadow-lg shadow-slate-900/10" rounded="rounded-2xl" />
           <div>
             <h1 className="text-xl font-extrabold text-slate-800 dark:text-slate-100">
-              فایاتک — عامل فروش هوشمند
+              {branding.login_title}
             </h1>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              کشف، تحلیل و پیگیری خودکار فرصت‌های فروش
+              {branding.login_tagline}
             </p>
           </div>
         </div>

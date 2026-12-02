@@ -3,6 +3,7 @@ import "./globals.css";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { ToastProvider } from "@/components/Toast";
 import { AuthProvider } from "@/lib/auth";
+import { BrandingProvider } from "@/lib/branding";
 
 export const metadata: Metadata = {
   title: "فایاتک — عامل فروش هوشمند",
@@ -33,7 +34,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <ThemeProvider>
           <ToastProvider>
-            <AuthProvider>{children}</AuthProvider>
+            <BrandingProvider>
+              <AuthProvider>{children}</AuthProvider>
+            </BrandingProvider>
           </ToastProvider>
         </ThemeProvider>
       </body>

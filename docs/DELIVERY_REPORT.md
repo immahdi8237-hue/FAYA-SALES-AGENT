@@ -163,10 +163,10 @@ users, and admin. It consumes the **real** API (Bearer auth, role-aware navigati
   [CONNECTORS](CONNECTORS.md), [INTEGRATIONS](INTEGRATIONS.md),
   [BACKUP_RESTORE](BACKUP_RESTORE.md), [TESTING](TESTING.md),
   [TROUBLESHOOTING](TROUBLESHOOTING.md), and this report.
-- 104-test automated suite and a regenerable OpenAPI snapshot.
+- 118-test automated suite and a regenerable OpenAPI snapshot.
 
 **Bottom line:** the platform is implemented end to end and verified offline (boots, migrates,
-104 tests pass, 93 endpoints, full daily-run pipeline). Karlancer discovery is now verified against
+118 tests pass, 95 endpoints, full daily-run pipeline). Karlancer discovery is now verified against
 the **live** site — a real sync collected genuine project leads (title, budget, URL) in ~27s with no
 fabrication. The customer-conversation pipeline is verified end to end on the sanctioned synthetic
 adapter: inbound message → honest escalation when AI is unconfigured → human-takeover invariant →
@@ -175,3 +175,7 @@ only for the synthetic adapter — a real platform's send still requires a manua
 Turning on *live external submissions* and *genuine AI replies to employers* remains a
 configuration + authorization step that deliberately requires your real credentials (an AI provider
 key, and per-platform login) and an approved test — it is not something the system will fake or force.
+Branding (logo, company name, sidebar/login taglines) is self-service for the admin at
+`/admin/branding`: the bundled FAYA logo ships as the default static asset, and any custom logo is
+validated server-side (relative path, raster `data:` URL, or `https` only — `javascript:`,
+`data:text/html` and `data:image/svg+xml` are rejected to prevent stored XSS).

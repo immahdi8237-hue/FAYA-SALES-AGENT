@@ -11,13 +11,14 @@ import {
   LayoutDashboard,
   Lightbulb,
   MessagesSquare,
+  Palette,
   Settings,
-  Sparkles,
   Target,
   Users,
   X,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import { BrandLogo, useBranding } from "@/lib/branding";
 
 interface NavItem {
   href: string;
@@ -25,6 +26,7 @@ interface NavItem {
   icon: typeof LayoutDashboard;
   roles?: string[];
   matchPrefix?: string;
+  exact?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -43,7 +45,8 @@ const NAV_ITEMS: NavItem[] = [
     icon: Users,
     roles: ["admin", "sales_manager"],
   },
-  { href: "/admin", label: "مدیریت سیستم", icon: Settings, roles: ["admin"] },
+  { href: "/admin", label: "مدیریت سیستم", icon: Settings, roles: ["admin"], exact: true },
+  { href: "/admin/branding", label: "هویت بصری", icon: Palette, roles: ["admin"] },
 ];
 
 export function Sidebar({
@@ -55,11 +58,13 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const { user } = useAuth();
+  const { branding } = useBranding();
 
   const items = NAV_ITEMS.filter((item) => !item.roles || (user && item.roles.includes(user.role)));
 
   const isActive = (item: NavItem) => {
     const prefix = item.matchPrefix ?? item.href;
+    if (item.exact) return pathname === prefix;
     return pathname === prefix || pathname.startsWith(`${prefix}/`);
   };
 
@@ -81,15 +86,13 @@ export function Sidebar({
       >
         <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <Link href="/dashboard" className="flex items-center gap-2.5" onClick={onClose}>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary-600 text-white">
-              <Sparkles size={18} aria-hidden />
-            </span>
+            <BrandLogo className="h-9 w-9" />
             <span className="leading-tight">
               <span className="block text-sm font-extrabold text-slate-800 dark:text-slate-100">
-                فایاتک
+                {branding.company_name}
               </span>
               <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                عامل فروش هوشمند
+                {branding.tagline}
               </span>
             </span>
           </Link>

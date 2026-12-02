@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from app.core.deps import CurrentUser, DbSession, audit, require_admin
 from app.core.security import encrypt_secret
+from app.api.branding import BrandingIn, build_branding_value, logo_kind, read_branding
 from app.db.models import (
     DEFAULT_SCORING_WEIGHTS,
     AIModel,
@@ -500,6 +501,22 @@ def set_telegram_bot(body: TelegramBotIn, db: DbSession, admin: CurrentUser):
           {"enabled": value["enabled"], "token_changed": body.bot_token is not None})
     return {"ok": True, "telegram_bot": {"enabled": value["enabled"], "chat_id": value["chat_id"],
                                          "has_token": bool(value.get("bot_token_enc"))}}
+
+
+# ------------------------------------------------------------------ branding
+@router.put("/settings/branding")
+def set_branding(body: BrandingIn, db: DbSession, admin: CurrentUser):
+    require_admin(admin)
+    cleaned = build_branding_value(body)
+    merged = {**read_branding(db), **cleaned}
+    _set_setting(db, "branding", merged)
+    # never write the raw logo value (it may be a large data URL) into the audit log
+    audit(db, admin, "branding_updated", "app_setting", None, {
+        "company_name": merged.get("company_name"),
+        "tagline": merged.get("tagline"),
+        "logo_kind": logo_kind(merged.get("logo_url", "")),
+    })
+    return {"ok": True, "branding": merged}
 
 
 # ------------------------------------------------------------------ audit logs
