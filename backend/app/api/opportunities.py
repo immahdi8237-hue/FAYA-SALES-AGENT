@@ -247,19 +247,19 @@ async def generate_proposal_route(opp_id: int, db: DbSession, user: CurrentUser)
     o = db.get(Opportunity, opp_id)
     if not o:
         raise HTTPException(404, "فرصت یافت نشد")
-    try:
-        p = await generate_proposal(db, o)
-    except AINotConfiguredError:
-        # No AI provider configured. Real sources MUST NOT fabricate a proposal. Only the
-        # sanctioned TEST-ONLY adapter may emit a clearly-labeled test artifact so the
-        # lead -> proposal -> approve -> submit pipeline can be exercised end-to-end.
-        source = db.get(Source, o.source_id)
-        if source and source.key == "test_adapter":
-            p = generate_test_proposal(db, o)
-        else:
-            raise HTTPException(503, "تولید پیشنهاد نیازمند پیکربندی ارائه‌دهنده AI است؛ برای منابع واقعی پیشنهاد ساختگی تولید نمی‌شود.")
-    except AIError as exc:
-        raise HTTPException(503, f"تولید پیشنهاد ناموفق: {exc}")
+    source = db.get(Source, o.source_id)
+    if source and source.key == "test_adapter":
+        # TEST-ONLY adapter: emit the clearly-labeled test artifact (never a real-looking proposal).
+        p = generate_test_proposal(db, o)
+    else:
+        try:
+            p = await generate_proposal(db, o)
+        except AINotConfiguredError:
+            # Only reachable when engine mode is forced to "ai" with no healthy provider.
+            # Real sources must not be given a fabricated AI proposal in that case.
+            raise HTTPException(503, "موتور AI انتخاب شده ولی ارائه‌دهنده سالمی در دسترس نیست؛ موتور را روی local/auto بگذارید.")
+        except AIError as exc:
+            raise HTTPException(503, f"تولید پیشنهاد ناموفق: {exc}")
     audit(db, user, "proposal_generated", "opportunity", opp_id,
           {"proposal_id": p.id, "test_only": p.model == "test-template"})
     return _proposal_out(p)

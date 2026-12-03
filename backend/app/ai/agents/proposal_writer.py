@@ -9,7 +9,9 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai import local_engine
 from app.ai.agents.analyst import analysis_text_for_prompt, build_company_context
+from app.ai.engine_mode import should_use_local
 from app.ai.prompts import PROPOSAL_SYSTEM, PROPOSAL_USER, QUALITY_SYSTEM, QUALITY_USER
 from app.ai.providers import AIError, AIHub
 from app.db.models import CompanyProfile, Opportunity, OpportunityAnalysis, Proposal
@@ -42,6 +44,8 @@ def pick_style(opp: Opportunity, analysis: OpportunityAnalysis | None) -> str:
 
 
 async def quality_check(db: Session, content: str, char_limit: int | None) -> dict:
+    if should_use_local(db):
+        return local_engine.quality_check_local(content, char_limit)
     profile_text, _, _ = build_company_context(db)
     profile = db.scalar(select(CompanyProfile).limit(1))
     pricing = (profile.pricing_policy if profile else {}) or {}
@@ -87,18 +91,36 @@ async def generate_proposal(db: Session, opp: Opportunity) -> Proposal:
     style = pick_style(opp, analysis)
     pricing_policy = profile.pricing_policy or {}
 
-    hub = AIHub(db)
-    system = PROPOSAL_SYSTEM.format(identity=profile.communication_identity or "تیم فروش فایاتک")
-    user = PROPOSAL_USER.format(
-        company_profile=profile_text, portfolio=portfolio_text,
-        pricing_policy=pricing_policy or "خالی — قیمت/زمان تحویل نده؛ برای بازبینی انسانی بگذار",
-        title=opp.title, description=opp.description_raw[:4000],
-        budget=_budget_str(opp), analysis=analysis_text_for_prompt(analysis),
-        style=style, char_limit=char_limit,
-    )
-    resp = await hub.complete("propose", system, user, agent="proposal_writer",
-                              opportunity_id=opp.id, expect_json=True)
-    data = resp.json()
+    style = pick_style(opp, analysis)
+    pricing_policy = profile.pricing_policy or {}
+
+    if should_use_local(db):
+        analysis_data = {
+            "matched_services": list(analysis.matched_services) if analysis else [],
+            "technologies": list(analysis.technologies) if analysis else [],
+        }
+        data = local_engine.draft_proposal(
+            title=opp.title, description=opp.description_raw, analysis=analysis_data,
+            style=style, char_limit=char_limit,
+            identity=profile.communication_identity or "تیم فروش فایاتک",
+            services_text="",
+        )
+        provider_name, model_name = "local-rules", "rules-v1"
+    else:
+        hub = AIHub(db)
+        system = PROPOSAL_SYSTEM.format(identity=profile.communication_identity or "تیم فروش فایاتک")
+        user = PROPOSAL_USER.format(
+            company_profile=profile_text, portfolio=portfolio_text,
+            pricing_policy=pricing_policy or "خالی — قیمت/زمان تحویل نده؛ برای بازبینی انسانی بگذار",
+            title=opp.title, description=opp.description_raw[:4000],
+            budget=_budget_str(opp), analysis=analysis_text_for_prompt(analysis),
+            style=style, char_limit=char_limit,
+        )
+        resp = await hub.complete("propose", system, user, agent="proposal_writer",
+                                  opportunity_id=opp.id, expect_json=True)
+        data = resp.json()
+        provider_name, model_name = resp.provider, resp.model
+
     content = str(data.get("proposal_text", "")).strip()
     if len(content) > char_limit:
         content = content[:char_limit].rsplit(" ", 1)[0] + "…"
@@ -118,7 +140,7 @@ async def generate_proposal(db: Session, opp: Opportunity) -> Proposal:
         duration_field="" if not pricing_policy else str(pricing_policy.get("duration_field", "")),
         validation={"passed": passed, "quality_verdict": verdict, "hard_issues": hard_issues,
                     "style_reason_fa": STYLE_REASONS_FA.get(style, "")},
-        model=f"{resp.provider}/{resp.model}",
+        model=f"{provider_name}/{model_name}",
     )
     db.add(proposal)
     if passed and opp.stage in ("qualified", "under_analysis"):

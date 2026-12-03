@@ -57,12 +57,20 @@ def test_route_test_adapter_yields_test_template_without_ai(db, test_source):
     assert body["validation_passed"] is True
 
 
-def test_route_real_source_does_not_fabricate_without_ai(db):
+def test_route_real_source_uses_local_engine_without_ai(db):
+    """With the local rules engine as the default, a real source gets a transparent,
+    honestly-labeled local-rules proposal (never an AI-fabricated one) that awaits human approval."""
     headers = _authed()
     real = db.scalar(select(Source).where(Source.key == "karlancer"))
     opp = make_opportunity(db, real, title="پروژه واقعی کارلنسر", external_ref="r-route")
     r = client.post(f"/api/opportunities/{opp.id}/generate-proposal", headers=headers)
-    assert r.status_code == 503, r.text
-    # no proposal row was created for the real-source opportunity
+    assert r.status_code == 200, r.text
+    body = r.json()
+    # honest labeling: local engine, not pretending to be an AI model
+    assert body["model"].startswith("local-rules")
+    assert body["model"] != "test-template"
+    assert body["status"] == "awaiting_approval"
     from app.db.models import Proposal
-    assert db.scalar(select(Proposal).where(Proposal.opportunity_id == opp.id)) is None
+    p = db.scalar(select(Proposal).where(Proposal.opportunity_id == opp.id))
+    assert p is not None
+    assert p.validation.get("test_only") is not True

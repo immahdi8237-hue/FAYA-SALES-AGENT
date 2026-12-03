@@ -9,6 +9,7 @@ from app.core.security import hash_password
 from app.core.config import settings
 from app.db.models import (
     AIProvider,
+    AppSetting,
     AutomationPolicy,
     CompanyProfile,
     DEFAULT_SCORING_WEIGHTS,
@@ -242,6 +243,10 @@ def seed(db: Session) -> None:
             conversation_auto_enabled=False, followup_enabled=False,
             auto_reply_intents=["details", "technical", "clarification"],
         ))
+
+    # default AI engine mode: local rules engine (no paid model dependency).
+    if not db.scalar(select(AppSetting).where(AppSetting.key == "ai_engine")):
+        db.add(AppSetting(key="ai_engine", value="local"))
 
     # default AI provider placeholders (disabled until keys configured)
     if not db.scalar(select(AIProvider).limit(1)):

@@ -98,6 +98,12 @@ async def score_opportunity(db: Session, opp: Opportunity) -> LeadScore:
     scored_by = "ai"
     dims: dict[str, dict] = {}
     overall = ""
+    from app.ai.engine_mode import should_use_local
+    if should_use_local(db):
+        scored_by = "heuristic"
+        dims = heuristic_scores(opp, analysis)
+        overall = "امتیازدهی موتور قواعد محلی — ابعاد بر اساس داده‌های قطعی و تحلیل محلی محاسبه شد."
+        return _finalize_score(db, opp, weights, dims, overall, scored_by)
     try:
         hub = AIHub(db)
         from app.ai.agents.analyst import analysis_text_for_prompt
@@ -124,6 +130,11 @@ async def score_opportunity(db: Session, opp: Opportunity) -> LeadScore:
         dims = heuristic_scores(opp, analysis)
         overall = "امتیازدهی هیوریستیک (AI پیکربندی نشده) — ابعاد بر اساس داده‌های قطعی محاسبه شد."
 
+    return _finalize_score(db, opp, weights, dims, overall, scored_by)
+
+
+def _finalize_score(db: Session, opp: Opportunity, weights: dict[str, int],
+                    dims: dict[str, dict], overall: str, scored_by: str) -> LeadScore:
     total = _weighted_total({k: float(v["score"]) for k, v in dims.items()}, weights)
     total = max(0.0, min(100.0, total))
     classification, label_fa = classify(total)

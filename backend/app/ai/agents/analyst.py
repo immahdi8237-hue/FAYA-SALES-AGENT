@@ -4,8 +4,10 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai import local_engine
+from app.ai.engine_mode import should_use_local
 from app.ai.prompts import ANALYST_SYSTEM, ANALYST_USER
-from app.ai.providers import AIHub
+from app.ai.providers import AIError, AIHub, AINotConfiguredError
 from app.db.models import CompanyProfile, Opportunity, OpportunityAnalysis, Service
 
 
@@ -31,22 +33,37 @@ async def analyze_opportunity(db: Session, opportunity: Opportunity) -> Opportun
 
     profile_text, services_text, _ = build_company_context(db)
     source = db.get(Source, opportunity.source_id)
-    hub = AIHub(db)
-    user = ANALYST_USER.format(
-        company_profile=profile_text,
-        services=services_text,
-        source=source.name_fa if source else "",
-        title=opportunity.title,
-        description=opportunity.description_raw[:6000],
-        budget=_budget_str(opportunity),
-        skills="، ".join(opportunity.skills or []) or "ذکر نشده",
-    )
-    resp = await hub.complete("analyze", ANALYST_SYSTEM, user, agent="opportunity_analyst",
-                              opportunity_id=opportunity.id, expect_json=True)
-    data = resp.json()
+
+    if should_use_local(db):
+        data = local_engine.analyze(
+            title=opportunity.title,
+            description=opportunity.description_raw,
+            skills=opportunity.skills,
+            budget_min=opportunity.budget_min,
+            budget_max=opportunity.budget_max,
+            currency=opportunity.currency or "",
+            deadline_present=opportunity.deadline is not None,
+        )
+        provider_name, model_name = "local-rules", "rules-v1"
+    else:
+        hub = AIHub(db)
+        user = ANALYST_USER.format(
+            company_profile=profile_text,
+            services=services_text,
+            source=source.name_fa if source else "",
+            title=opportunity.title,
+            description=opportunity.description_raw[:6000],
+            budget=_budget_str(opportunity),
+            skills="، ".join(opportunity.skills or []) or "ذکر نشده",
+        )
+        resp = await hub.complete("analyze", ANALYST_SYSTEM, user, agent="opportunity_analyst",
+                                  opportunity_id=opportunity.id, expect_json=True)
+        data = resp.json()
+        provider_name, model_name = resp.provider, resp.model
+
     analysis = OpportunityAnalysis(
         opportunity_id=opportunity.id,
-        model=f"{resp.provider}/{resp.model}",
+        model=f"{provider_name}/{model_name}",
         summary_fa=str(data.get("summary_fa", "")),
         real_need_fa=str(data.get("real_need_fa", "")),
         business_problem_fa=str(data.get("business_problem_fa", "")),

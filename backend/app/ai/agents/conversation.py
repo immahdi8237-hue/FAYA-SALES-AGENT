@@ -9,6 +9,8 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai import local_engine
+from app.ai.engine_mode import should_use_local
 from app.ai.prompts import CONVERSATION_SYSTEM, CONVERSATION_USER, FOLLOWUP_SYSTEM, FOLLOWUP_USER
 from app.ai.providers import AIError, AIHub
 from app.db.models import CompanyProfile, Conversation, Message, Opportunity, Proposal
@@ -54,19 +56,26 @@ async def classify_and_draft(db: Session, conv: Conversation, message: Message) 
     history = build_history(conv, list(db.query(Message)
                                        .filter(Message.conversation_id == conv.id, Message.id != message.id)
                                        .order_by(Message.id.asc()).all()))
-    hub = AIHub(db)
-    system = CONVERSATION_SYSTEM.format(
-        identity=(profile.communication_identity if profile else "") or "تیم فروش فایاتک")
-    user = CONVERSATION_USER.format(
-        company_profile=(profile.description if profile else "")[:2000],
-        title=opp.title if opp else "(نامشخص)",
-        proposal=(proposal.content[:1500] if proposal else "(پیشنهادی ثبت نشده)"),
-        analysis_summary=(opp.description_normalized[:500] if opp else ""),
-        history=history,
-        message=message.content[:2000],
-    )
-    resp = await hub.complete("converse", system, user, agent="conversation_agent", expect_json=True)
-    data = resp.json()
+
+    if should_use_local(db):
+        data = local_engine.classify_intent(message.content)
+        provider_name, model_name = "local-rules", "rules-v1"
+    else:
+        hub = AIHub(db)
+        system = CONVERSATION_SYSTEM.format(
+            identity=(profile.communication_identity if profile else "") or "تیم فروش فایاتک")
+        user = CONVERSATION_USER.format(
+            company_profile=(profile.description if profile else "")[:2000],
+            title=opp.title if opp else "(نامشخص)",
+            proposal=(proposal.content[:1500] if proposal else "(پیشنهادی ثبت نشده)"),
+            analysis_summary=(opp.description_normalized[:500] if opp else ""),
+            history=history,
+            message=message.content[:2000],
+        )
+        resp = await hub.complete("converse", system, user, agent="conversation_agent", expect_json=True)
+        data = resp.json()
+        provider_name, model_name = resp.provider, resp.model
+
     intent = str(data.get("intent", "general"))
     if intent not in INTENT_LABELS_FA:
         intent = "general"
@@ -85,7 +94,7 @@ async def classify_and_draft(db: Session, conv: Conversation, message: Message) 
         "urgency": str(data.get("urgency", "normal")),
         "draft_reply_fa": str(data.get("draft_reply_fa", "")),
         "pending_questions": list(data.get("pending_questions", [])),
-        "model": f"{resp.provider}/{resp.model}",
+        "model": f"{provider_name}/{model_name}",
     }
 
 
@@ -96,6 +105,12 @@ def select_profile(db: Session):
 async def draft_followup(db: Session, opp: Opportunity | None, proposal: Proposal | None,
                          attempt_no: int, max_attempts: int, history: str) -> str:
     profile = db.scalar(select(CompanyProfile).limit(1))
+    if should_use_local(db):
+        return local_engine.followup_text(
+            title=opp.title if opp else "(نامشخص)",
+            attempt_no=attempt_no, max_attempts=max_attempts,
+            identity=(profile.communication_identity if profile else "") or "تیم فروش فایاتک",
+        )
     hub = AIHub(db)
     system = FOLLOWUP_SYSTEM.format(identity=(profile.communication_identity if profile else "") or "تیم فروش فایاتک")
     user = FOLLOWUP_USER.format(

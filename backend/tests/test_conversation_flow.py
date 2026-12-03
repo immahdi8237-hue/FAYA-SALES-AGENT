@@ -58,7 +58,8 @@ def test_inbound_message_escalates_without_ai(db, test_source):
 
     esc = db.scalar(select(Escalation).where(Escalation.conversation_id == conv.id).limit(1))
     assert esc is not None and esc.status == "open"
-    assert "AI" in esc.reason  # honest reason: AI not configured
+    # honest reason: price intent always needs a human (whether AI or local-rules engine)
+    assert "انسان" in esc.reason
 
     # no outbound_ai message was invented
     assert db.scalar(select(Message).where(Message.conversation_id == conv.id,
