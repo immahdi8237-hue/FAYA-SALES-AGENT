@@ -191,6 +191,8 @@ async def _run_workflow(db: Session, report: ExecutionReport) -> dict:
     awaiting = db.scalars(select(Proposal).where(Proposal.status == "awaiting_approval")).all()
     for proposal in awaiting:
         opp = db.get(Opportunity, proposal.opportunity_id)
+        if not opp:
+            continue
         source = db.get(Source, opp.source_id)
         policy = resolve_policy(db, source)
         ok, reason = can_auto_submit(db, opp, proposal, policy)

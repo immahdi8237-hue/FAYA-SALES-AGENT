@@ -6,6 +6,7 @@ always escalate to a human regardless of AI output.
 """
 from __future__ import annotations
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.prompts import CONVERSATION_SYSTEM, CONVERSATION_USER, FOLLOWUP_SYSTEM, FOLLOWUP_USER
@@ -89,8 +90,6 @@ async def classify_and_draft(db: Session, conv: Conversation, message: Message) 
 
 
 def select_profile(db: Session):
-    from sqlalchemy import select
-
     return select(CompanyProfile).limit(1)
 
 

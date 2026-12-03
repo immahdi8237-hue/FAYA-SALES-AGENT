@@ -148,14 +148,18 @@ class AIHub:
         api_key = decrypt_secret(provider.encrypted_api_key)
         try:
             if provider.kind == "openai_compatible":
-                return await self._call_openai_compatible(provider, model, system, user, api_key, expect_json)
-            if provider.kind == "anthropic":
-                return await self._call_anthropic(provider, model, system, user, api_key, expect_json)
-            if provider.kind == "gemini":
-                return await self._call_gemini(provider, model, system, user, api_key, expect_json)
-            raise AIError(f"نوع ارائه‌دهنده پشتیبانی‌نشده: {provider.kind}")
-        finally:
+                resp = await self._call_openai_compatible(provider, model, system, user, api_key, expect_json)
+            elif provider.kind == "anthropic":
+                resp = await self._call_anthropic(provider, model, system, user, api_key, expect_json)
+            elif provider.kind == "gemini":
+                resp = await self._call_gemini(provider, model, system, user, api_key, expect_json)
+            else:
+                raise AIError(f"نوع ارائه‌دهنده پشتیبانی‌نشده: {provider.kind}")
             self._mark_provider_health(provider, healthy=True)
+            return resp
+        except Exception as exc:
+            self._mark_provider_health(provider, healthy=False, error=str(exc)[:500])
+            raise
 
     async def _call_openai_compatible(self, provider, model, system, user, api_key, expect_json) -> AIResponse:
         base = (provider.base_url or "https://api.openai.com/v1").rstrip("/")

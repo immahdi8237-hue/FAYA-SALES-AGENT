@@ -25,6 +25,14 @@ from app.db.models import (
 log = logging.getLogger("faya.followup")
 
 
+def _ensure_aware(dt: datetime | None) -> datetime:
+    if dt is None:
+        return datetime(2000, 1, 1, tzinfo=timezone.utc)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
 def schedule_followups(db: Session) -> int:
     """Create pending follow-up tasks for submitted proposals without a customer reply."""
     from app.services.automation import resolve_policy
@@ -61,8 +69,8 @@ def schedule_followups(db: Session) -> int:
         attempt = sent_count + 1
         intervals = policy.followup_intervals_hours or [48, 96]
         hours = intervals[min(attempt - 1, len(intervals) - 1)]
-        base = max(sub.submitted_at or sub.created_at,
-                   max((f.sent_at or f.due_at for f in existing if f.sent_at), default=datetime.min.replace(tzinfo=timezone.utc)))
+        base = max(_ensure_aware(sub.submitted_at or sub.created_at),
+                   max((_ensure_aware(f.sent_at or f.due_at) for f in existing if f.sent_at), default=_ensure_aware(None)))
         due = base + timedelta(hours=hours)
         if due <= datetime.now(timezone.utc):
             due = datetime.now(timezone.utc) + timedelta(minutes=5)
