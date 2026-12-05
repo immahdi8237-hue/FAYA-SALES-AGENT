@@ -74,7 +74,7 @@ async def run_marketing_cycle(db: Session, *, per_campaign: int = MAX_NEW_PER_CY
     from app.services.notifications import notify_role
 
     summary = {"campaigns": 0, "content_generated": 0, "staged_for_approval": 0,
-               "due_distributions": {}, "nurtures": {}, "derived_metrics": 0, "errors": []}
+               "due_distributions": {}, "nurtures": {}, "derived_metrics": 0, "calendar": {}, "errors": []}
 
     campaigns = db.scalars(select(Campaign).where(Campaign.status == "active")).all()
     summary["campaigns"] = len(campaigns)
@@ -118,6 +118,13 @@ async def run_marketing_cycle(db: Session, *, per_campaign: int = MAX_NEW_PER_CY
     except Exception as exc:
         log.exception("derived metrics failed")
         summary["errors"].append(f"[metrics] {exc}")
+
+    try:
+        from app.services.marketing_calendar import DEFAULT_LOOKAHEAD_DAYS, plan_and_fill_active
+        summary["calendar"] = plan_and_fill_active(db, lookahead_days=DEFAULT_LOOKAHEAD_DAYS, max_fill=MAX_NEW_PER_CYCLE)
+    except Exception as exc:
+        log.exception("calendar plan/fill failed")
+        summary["errors"].append(f"[calendar] {exc}")
 
     if summary["content_generated"]:
         notify_role(db, "sales_manager", "urgent_task",

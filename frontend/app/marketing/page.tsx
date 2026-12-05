@@ -2,13 +2,17 @@
 
 import { useState } from "react";
 import {
+  CalendarDays,
+  CalendarPlus,
   Check,
   Megaphone,
   Pencil,
   Play,
   Plus,
+  RefreshCw,
   Send,
   ShieldCheck,
+  Trash2,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -25,6 +29,8 @@ import { useAuth } from "@/lib/auth";
 import {
   api,
   ApiError,
+  type CalendarSlotRow,
+  type CalendarView,
   type ContentPieceOut,
   type MarketingCampaignIn,
   type MarketingCampaignOut,
@@ -37,6 +43,7 @@ const TABS = [
   { key: "overview", label: "نمای کلی" },
   { key: "campaigns", label: "کمپین‌ها" },
   { key: "content", label: "استودیو محتوا" },
+  { key: "calendar", label: "تقویم محتوایی" },
   { key: "channels", label: "کانال‌ها" },
   { key: "nurture", label: "پرورش سرنخ" },
 ] as const;
@@ -74,6 +81,20 @@ const CHANNEL_LABEL: Record<string, string> = {
   instagram: "اینستاگرام",
   test: "کانال تست",
 };
+const SLOT_STATUS_LABEL: Record<string, string> = {
+  empty: "خالی",
+  filled: "پیش‌نویس آماده",
+  scheduled: "زمان‌بندی‌شده",
+  published: "منتشرشده",
+  cancelled: "لغوشده",
+};
+const SLOT_STATUS_TONE: Record<string, "slate" | "amber" | "sky" | "green" | "red" | "violet"> = {
+  empty: "slate",
+  filled: "amber",
+  scheduled: "violet",
+  published: "green",
+  cancelled: "red",
+};
 
 export default function MarketingPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("overview");
@@ -98,6 +119,7 @@ export default function MarketingPage() {
       {tab === "overview" && <OverviewTab />}
       {tab === "campaigns" && <CampaignsTab />}
       {tab === "content" && <ContentTab />}
+      {tab === "calendar" && <CalendarTab />}
       {tab === "channels" && <ChannelsTab />}
       {tab === "nurture" && <NurtureTab />}
     </AppShell>
@@ -728,6 +750,244 @@ function NurtureTab() {
         </div>
       </Modal>
     </SectionCard>
+  );
+}
+
+const ANGLE_LABEL: Record<string, string> = {
+  problem_solution: "مسئله‌محور",
+  how_to: "راهنما",
+  myth_bust: "باور غلط",
+  case: "نمونهٔ واقعی",
+  offer: "معرفی خدمت",
+};
+
+function CountChip({ label, n, tone }: { label: string; n: number; tone: "slate" | "amber" | "green" | "violet" }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2.5 py-0.5 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+      <span className={`inline-block h-2 w-2 rounded-full ${tone === "green" ? "bg-emerald-500" : tone === "amber" ? "bg-amber-500" : tone === "violet" ? "bg-violet-500" : "bg-slate-400"}`} aria-hidden />
+      {label}: <span className="num font-bold">{faNum(n)}</span>
+    </span>
+  );
+}
+
+// -------------------------------------------------------------------- calendar
+function CalendarTab() {
+  const { toast } = useToast();
+  const { isSalesManager } = useAuth();
+  const campaigns = useApi(() => api.marketing.listCampaigns(), []);
+  const [filterCampaign, setFilterCampaign] = useState<number | null>(null);
+  const view = useApi(
+    () => api.marketing.calendar(filterCampaign ? { campaign_id: filterCampaign } : {}),
+    [filterCampaign],
+  );
+  const [planning, setPlanning] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  async function runAct(key: string, fn: () => Promise<unknown>, msg: string) {
+    setBusy(key);
+    try {
+      await fn();
+      toast(msg, "success");
+      view.reload();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "عملیات ناموفق بود", "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (view.loading) return <CardSkeleton count={3} />;
+  if (view.error) return <ErrorState message={view.error} onRetry={view.reload} />;
+  const data: CalendarView = view.data ?? { from: "", to: "", counts: {}, slots: [] };
+  const byDate = new Map<string, CalendarSlotRow[]>();
+  for (const s of data.slots) {
+    const d = s.slot_date.slice(0, 10);
+    if (!byDate.has(d)) byDate.set(d, []);
+    byDate.get(d)!.push(s);
+  }
+
+  return (
+    <div className="space-y-5">
+      <SectionCard
+        title="تقویم محتوایی"
+        description="برنامهٔ انتشار پیش‌رو بر پایهٔ ریتم هر کمپین. پرکردن اسلات فقط پیش‌نویس می‌سازد و در درگاه تأیید انسانی می‌ماند؛ اینجا هیچ انتشار خودکاری انجام نمی‌شود."
+        actions={
+          isSalesManager ? (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-secondary btn-sm" onClick={() => setPlanning(true)} disabled={busy !== null}>
+                <CalendarPlus size={14} aria-hidden /> برنامه‌ریزی
+              </button>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => runAct("fill", () => api.marketing.fillDueCalendar(filterCampaign ? { campaign_id: filterCampaign } : {}), "پیش‌نویس اسلات‌های خالی ساخته شد")}
+                disabled={busy !== null}
+              >
+                <Plus size={14} aria-hidden /> پرکردن اسلات‌های خالی
+              </button>
+              <button type="button" className="btn-secondary btn-sm" onClick={() => runAct("sync", () => api.marketing.syncCalendar(), "وضعیت اسلات‌ها همگام شد")} disabled={busy !== null}>
+                <RefreshCw size={14} aria-hidden /> همگام‌سازی
+              </button>
+            </div>
+          ) : undefined
+        }
+      >
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <select
+            className="input h-9 w-auto text-xs"
+            value={filterCampaign ?? ""}
+            onChange={(e) => setFilterCampaign(e.target.value ? Number(e.target.value) : null)}
+          >
+            <option value="">همه کمپین‌ها</option>
+            {(campaigns.data ?? []).map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+          <CountChip label="خالی" n={data.counts.empty ?? 0} tone="slate" />
+          <CountChip label="پیش‌نویس" n={data.counts.filled ?? 0} tone="amber" />
+          <CountChip label="زمان‌بندی" n={data.counts.scheduled ?? 0} tone="violet" />
+          <CountChip label="منتشرشده" n={data.counts.published ?? 0} tone="green" />
+        </div>
+
+        {!byDate.size ? (
+          <EmptyState
+            title="برنامه‌ای برای این بازه ثبت نشده"
+            description="با «برنامه‌ریزی»، اسلات‌های انتشار را بر اساس ریتم کمپین بچینید."
+            icon={<CalendarDays size={38} strokeWidth={1.25} aria-hidden />}
+          />
+        ) : (
+          <div className="space-y-4">
+            {Array.from(byDate.entries()).map(([date, slots]) => (
+              <div key={date}>
+                <h4 className="num mb-2 text-xs font-bold text-slate-500 dark:text-slate-400">{date}</h4>
+                <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+                  {slots.map((s) => (
+                    <li key={s.id} className="rounded-xl border border-slate-200 p-3 text-xs dark:border-slate-800">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="font-bold text-slate-800 dark:text-slate-100">
+                            {CHANNEL_LABEL[s.channel_key] ?? s.channel_key}
+                          </span>
+                          <span className="mr-2 text-[11px] text-slate-400">{s.campaign_name}</span>
+                        </div>
+                        <StatusPill label={SLOT_STATUS_LABEL[s.status] ?? s.status} tone={SLOT_STATUS_TONE[s.status] ?? "slate"} />
+                      </div>
+                      {s.piece_title && <p className="mt-1 line-clamp-2 text-[11px] text-slate-500">{s.piece_title}</p>}
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {s.angle && <Badge tone="indigo">{ANGLE_LABEL[s.angle] ?? s.angle}</Badge>}
+                        {s.piece_status && (
+                          <Badge tone="slate">محتوا: {CONTENT_STATUS_LABEL[s.piece_status] ?? s.piece_status}</Badge>
+                        )}
+                      </div>
+                      {isSalesManager && (
+                        <div className="mt-2 flex justify-end gap-2">
+                          {s.status === "empty" && (
+                            <button
+                              type="button"
+                              className="btn-secondary btn-sm"
+                              onClick={() => runAct(`fill-${s.id}`, () => api.marketing.fillCalendarSlot(s.id), "پیش‌نویس اسلات ساخته شد")}
+                              disabled={busy !== null}
+                            >
+                              <Plus size={13} aria-hidden /> تولید پیش‌نویس
+                            </button>
+                          )}
+                          {s.status !== "published" && s.status !== "cancelled" && (
+                            <button
+                              type="button"
+                              className="btn-secondary btn-sm text-rose-600 dark:text-rose-400"
+                              onClick={() => runAct(`cancel-${s.id}`, () => api.marketing.cancelCalendarSlot(s.id), "اسلات لغو شد")}
+                              disabled={busy !== null}
+                            >
+                              <Trash2 size={13} aria-hidden /> لغو
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+      </SectionCard>
+
+      {planning && (
+        <PlanModal
+          campaigns={(campaigns.data ?? []).filter((c) => c.status === "active" || c.status === "draft")}
+          onClose={() => setPlanning(false)}
+          onDone={() => {
+            setPlanning(false);
+            view.reload();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function PlanModal({
+  campaigns,
+  onClose,
+  onDone,
+}: {
+  campaigns: MarketingCampaignOut[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { toast } = useToast();
+  const [campaignId, setCampaignId] = useState<number>(campaigns[0]?.id ?? 0);
+  const [days, setDays] = useState<number>(21);
+  const [busy, setBusy] = useState(false);
+
+  async function submit() {
+    if (!campaignId) {
+      toast("یک کمپین انتخاب کنید", "error");
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await api.marketing.planCalendar({ campaign_id: campaignId, days });
+      toast(`${faNum(r.planned)} اسلات برنامه‌ریزی شد`, "success");
+      onDone();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "برنامه‌ریزی ناموفق بود", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="برنامه‌ریزی تقویم محتوا"
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>انصراف</button>
+          <button type="button" className="btn-primary" onClick={submit} disabled={busy}>
+            {busy ? "در حال برنامه‌ریزی…" : "ایجاد اسلات‌ها"}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="کمپین" required>
+          <select className="input" value={campaignId} onChange={(e) => setCampaignId(Number(e.target.value))}>
+            {!campaigns.length && <option value={0}>کمپین فعال/پیش‌نویسی نیست</option>}
+            {campaigns.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label={`افق برنامه‌ریزی (روز): ${faNum(days)}`}>
+          <Input type="number" value={days} onChange={(e) => setDays(Number(e.target.value) || 1)} />
+        </Field>
+        <p className="text-[11px] text-slate-500">
+          اسلات‌ها روی فاصلهٔ تولید (ریتم) همان کمپین چیده می‌شوند و در این مرحله فقط «خالی» می‌مانند؛ تولید محتوا را با دکمهٔ «پرکردن اسلات‌های خالی» یا تک‌تک انجام می‌دهید.
+        </p>
+      </div>
+    </Modal>
   );
 }
 

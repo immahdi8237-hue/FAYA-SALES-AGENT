@@ -836,6 +836,28 @@ class MarketingMetric(TimestampMixin, Base):
     source: Mapped[str] = mapped_column(String(16), default="manual")  # manual|import|derived
 
 
+class CalendarSlot(TimestampMixin, Base):
+    """A planned publishing slot in the marketing editorial calendar: one (campaign, channel, date).
+    Filling a slot produces a gate-compliant ContentPiece; it NEVER auto-approves or auto-publishes.
+    Scheduling and publishing still obey the human-approval gate and the channel-verification gate —
+    the calendar only plans ahead and stages drafts for a human reviewer."""
+
+    __tablename__ = "marketing_calendar_slots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    campaign_id: Mapped[int] = mapped_column(ForeignKey("marketing_campaigns.id", ondelete="CASCADE"), index=True)
+    channel_key: Mapped[str] = mapped_column(String(64), default="", index=True)
+    slot_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    angle: Mapped[str] = mapped_column(String(32), default="")            # problem_solution|how_to|myth_bust|case|offer
+    status: Mapped[str] = mapped_column(String(16), default="empty", index=True)  # empty|filled|scheduled|published|cancelled
+    content_piece_id: Mapped[int | None] = mapped_column(ForeignKey("marketing_content.id", ondelete="SET NULL"), nullable=True, index=True)
+    note: Mapped[str] = mapped_column(String(512), default="")
+
+    __table_args__ = (
+        Index("ix_calendar_slot_campaign_date", "campaign_id", "slot_date"),
+    )
+
+
 # Scoring weights stored in AppSetting under key "scoring_weights" with defaults from spec §11.
 DEFAULT_SCORING_WEIGHTS = {
     "service_compatibility": 25,

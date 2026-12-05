@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 from app.core.deps import CurrentUser, DbSession, audit, has_permission, require_admin
 from app.core.security import decrypt_json, encrypt_json
 from app.db.models import (
+    CalendarSlot,
     Campaign,
     ContentPiece,
     MarketingChannel,
@@ -526,6 +527,89 @@ def analytics(db: DbSession, user: CurrentUser):
 def analytics_campaigns(db: DbSession, user: CurrentUser):
     from app.services.marketing_analytics import campaign_leaderboard
     return campaign_leaderboard(db)
+
+
+# --------------------------------------------------------------------------- editorial calendar
+class CalendarPlanIn(BaseModel):
+    campaign_id: int
+    start: str | None = None
+    days: int = 21
+    channels: list[str] = []
+
+
+class CalendarFillIn(BaseModel):
+    through: str | None = None
+    limit: int = 10
+    campaign_id: int | None = None
+
+
+@router.get("/calendar")
+def get_calendar(db: DbSession, user: CurrentUser, start: str | None = None, end: str | None = None,
+                 campaign_id: int | None = None):
+    from app.services.marketing_calendar import calendar_view
+    from app.services.normalization import parse_any_date
+    return calendar_view(db, start=parse_any_date(start), end=parse_any_date(end), campaign_id=campaign_id)
+
+
+@router.post("/calendar/plan", status_code=201)
+def plan_calendar(body: CalendarPlanIn, db: DbSession, user: CurrentUser):
+    """Lay out upcoming (channel, date) slots for a campaign. Plans only — produces no content."""
+    _can_write(user)
+    from app.services.marketing_calendar import plan_campaign
+    from app.services.normalization import parse_any_date
+    c = db.get(Campaign, body.campaign_id)
+    if not c:
+        raise HTTPException(404, "کمپین یافت نشد")
+    slots = plan_campaign(db, c, start=parse_any_date(body.start),
+                          days=max(1, min(body.days, 120)), channels=body.channels or None)
+    audit(db, user, "calendar_planned", "campaign", c.id, {"slots": len(slots)})
+    return {"planned": len(slots), "slot_ids": [s.id for s in slots]}
+
+
+@router.post("/calendar/{slot_id}/fill")
+def fill_calendar_slot(slot_id: int, db: DbSession, user: CurrentUser):
+    """Generate a gate-compliant draft for one slot (goes to the approval queue, never auto-published)."""
+    _can_write(user)
+    from app.services.marketing_calendar import fill_slot
+    s = db.get(CalendarSlot, slot_id)
+    if not s:
+        raise HTTPException(404, "اسلات یافت نشد")
+    piece = fill_slot(db, s)
+    if not piece:
+        raise HTTPException(400, "پرکردن اسلات ناموفق بود (کمپین/کانال در دسترس نیست)")
+    audit(db, user, "calendar_slot_filled", "content", piece.id, {"slot_id": s.id})
+    return _content_out(piece)
+
+
+@router.post("/calendar/fill-due")
+def fill_due_calendar_slots(body: CalendarFillIn, db: DbSession, user: CurrentUser):
+    _can_write(user)
+    from app.services.marketing_calendar import fill_empty_slots
+    from app.services.normalization import parse_any_date
+    summary = fill_empty_slots(db, through=parse_any_date(body.through),
+                               limit=max(1, min(body.limit, 30)), campaign_id=body.campaign_id)
+    audit(db, user, "calendar_fill_due", "campaign", body.campaign_id, {"filled": summary["filled"]})
+    return summary
+
+
+@router.post("/calendar/sync")
+def sync_calendar(db: DbSession, user: CurrentUser):
+    """Reflect approved→scheduled→published onto slots (no auto-publish — gates unchanged)."""
+    _can_write(user)
+    from app.services.marketing_calendar import sync_slot_statuses
+    return sync_slot_statuses(db)
+
+
+@router.delete("/calendar/{slot_id}")
+def cancel_calendar_slot(slot_id: int, db: DbSession, user: CurrentUser):
+    _can_write(user)
+    s = db.get(CalendarSlot, slot_id)
+    if not s:
+        raise HTTPException(404, "اسلات یافت نشد")
+    s.status = "cancelled"
+    db.commit()
+    audit(db, user, "calendar_slot_cancelled", "campaign", s.campaign_id, {"slot_id": s.id})
+    return {"ok": True}
 
 
 # --------------------------------------------------------------------------- autopilot

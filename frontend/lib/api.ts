@@ -831,6 +831,27 @@ export interface DistributionOut {
   content_status: string;
 }
 
+export interface CalendarSlotRow {
+  id: number;
+  campaign_id: number;
+  campaign_name: string;
+  channel_key: string;
+  slot_date: string;
+  angle: string;
+  status: string;
+  note: string;
+  content_piece_id: number | null;
+  piece_title: string;
+  piece_status: string;
+}
+
+export interface CalendarView {
+  from: string;
+  to: string;
+  counts: Record<string, number>;
+  slots: CalendarSlotRow[];
+}
+
 export interface NurtureSequenceOut {
   id: number;
   name: string;
@@ -1156,6 +1177,20 @@ export const api = {
     recordMetric: (body: Record<string, unknown>) => request<{ id: number }>("/marketing/metrics", { method: "POST", body }),
     analytics: () => request<MarketingAnalytics>("/marketing/analytics"),
     analyticsCampaigns: () => request<CampaignLeaderRow[]>("/marketing/analytics/campaigns"),
+
+    // editorial calendar
+    calendar: (params: { start?: string; end?: string; campaign_id?: number } = {}) =>
+      request<CalendarView>("/marketing/calendar", { query: params as Record<string, string | number> }),
+    planCalendar: (body: { campaign_id: number; start?: string; days?: number; channels?: string[] }) =>
+      request<{ planned: number; slot_ids: number[] }>("/marketing/calendar/plan", { method: "POST", body }),
+    fillCalendarSlot: (id: number) =>
+      request<ContentPieceOut>(`/marketing/calendar/${id}/fill`, { method: "POST" }),
+    fillDueCalendar: (body: { through?: string; limit?: number; campaign_id?: number | null } = {}) =>
+      request<{ filled: number; skipped_goal_met: number; piece_ids: number[] }>(
+        "/marketing/calendar/fill-due", { method: "POST", body }),
+    syncCalendar: () => request<Record<string, number>>("/marketing/calendar/sync", { method: "POST" }),
+    cancelCalendarSlot: (id: number) => request<{ ok: boolean }>(`/marketing/calendar/${id}`, { method: "DELETE" }),
+
     run: () => request<{ started: boolean; message: string }>("/marketing/run", { method: "POST" }),
   },
 
