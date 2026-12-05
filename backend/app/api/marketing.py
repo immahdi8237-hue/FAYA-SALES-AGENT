@@ -529,6 +529,68 @@ def analytics_campaigns(db: DbSession, user: CurrentUser):
     return campaign_leaderboard(db)
 
 
+# --------------------------------------------------------------------------- angle learning
+@router.get("/analytics/angles")
+def analytics_angles(db: DbSession, user: CurrentUser, campaign_id: int | None = None):
+    """Per-angle performance from real per-piece metrics only (empty until metrics are imported)."""
+    from app.services.marketing_learning import angle_ranking
+    return angle_ranking(db, campaign_id)
+
+
+# --------------------------------------------------------------------------- content repurposing
+class RepurposeIn(BaseModel):
+    channels: list[str] = []
+
+
+@router.post("/content/{piece_id}/repurpose")
+def repurpose(piece_id: int, body: RepurposeIn, db: DbSession, user: CurrentUser):
+    """Adapt an existing piece into channel variants. Variants enter the approval gate; never published here."""
+    _can_write(user)
+    p = db.get(ContentPiece, piece_id)
+    if not p:
+        raise HTTPException(404, "محتوا یافت نشد")
+    from app.services.marketing_repurpose import repurpose_piece
+    created = repurpose_piece(db, p, body.channels)
+    audit(db, user, "content_repurposed", "content", p.id, {"targets": body.channels, "created": [c.id for c in created]})
+    return [_content_out(c) for c in created]
+
+
+# --------------------------------------------------------------------------- reports
+@router.get("/reports/campaign/{campaign_id}")
+def campaign_report(campaign_id: int, db: DbSession, user: CurrentUser):
+    from app.services.marketing_reports import campaign_report as build
+    report = build(db, campaign_id)
+    if report is None:
+        raise HTTPException(404, "کمپین یافت نشد")
+    return report
+
+
+@router.get("/reports/summary")
+def reports_summary(db: DbSession, user: CurrentUser):
+    from app.services.marketing_reports import reports_summary as build
+    return build(db)
+
+
+# --------------------------------------------------------------------------- metrics import
+class MetricImportIn(BaseModel):
+    csv: str
+    source: str = "import"
+    dry_run: bool = False
+
+
+@router.post("/metrics/import")
+def metrics_import(body: MetricImportIn, db: DbSession, user: CurrentUser):
+    """Ingest real metrics from a CSV export. Only stores what the file says; bad rows are rejected."""
+    _can_write(user)
+    from app.services.marketing_import import import_metrics_csv
+    source = body.source if body.source in ("import", "manual") else "import"
+    summary = import_metrics_csv(db, body.csv, source=source, user=user, dry_run=body.dry_run)
+    if not body.dry_run:
+        audit(db, user, "metrics_imported", "marketing", None,
+              {"accepted": summary["accepted"], "rejected": summary["rejected"]})
+    return summary
+
+
 # --------------------------------------------------------------------------- editorial calendar
 class CalendarPlanIn(BaseModel):
     campaign_id: int

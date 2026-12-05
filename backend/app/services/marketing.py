@@ -93,6 +93,7 @@ def generate_for_campaign(db: Session, campaign: Campaign, *, channel_keys: list
                           count: int = 1, record_activity: bool = True) -> list[ContentPiece]:
     """Generate `count` marketing pieces per channel for a campaign. Returns created pieces."""
     from app.ai import marketing_engine as me
+    from app.services import marketing_learning
 
     context = me.build_campaign_context(db, campaign)
     context["audience"] = campaign.audience or {}
@@ -105,9 +106,10 @@ def generate_for_campaign(db: Session, campaign: Campaign, *, channel_keys: list
 
     created: list[ContentPiece] = []
     produced = produced_count(db, campaign.id)
+    boost = marketing_learning.best_angle(db, campaign.id)
     for channel in channels:
         for _ in range(max(1, count)):
-            angle = me.next_angle(campaign.id, produced, context.get("has_case", False))
+            angle = me.next_angle(campaign.id, produced, context.get("has_case", False), boost=boost)
             piece = _make_piece(db, campaign, channel, context, angle, produced, record_activity)
             created.append(piece)
             produced += 1
@@ -153,6 +155,7 @@ async def generate_for_campaign_ai(db: Session, campaign: Campaign, *, channel_k
                                    count: int = 1) -> list[ContentPiece]:
     """Async variant that tries AI first (per engine mode) then falls back to local per piece."""
     from app.ai import marketing_engine as me
+    from app.services import marketing_learning
 
     context = me.build_campaign_context(db, campaign)
     context["audience"] = campaign.audience or {}
@@ -161,9 +164,10 @@ async def generate_for_campaign_ai(db: Session, campaign: Campaign, *, channel_k
         channels = [c for c in channels if c.key in channel_keys]
     created: list[ContentPiece] = []
     produced = produced_count(db, campaign.id)
+    boost = marketing_learning.best_angle(db, campaign.id)
     for channel in channels:
         for _ in range(max(1, count)):
-            angle = me.next_angle(campaign.id, produced, context.get("has_case", False))
+            angle = me.next_angle(campaign.id, produced, context.get("has_case", False), boost=boost)
             ai = await _ai_piece(db, context, campaign, channel.key, angle)
             if ai is None:
                 created.append(_make_piece(db, campaign, channel, context, angle, produced, True))

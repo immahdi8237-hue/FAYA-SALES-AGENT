@@ -852,6 +852,51 @@ export interface CalendarView {
   slots: CalendarSlotRow[];
 }
 
+export interface AnglePerf {
+  angle: string;
+  impressions: number;
+  clicks: number;
+  engagements: number;
+  leads: number;
+  mqls: number;
+  samples: number;
+  ctr_pct: number;
+  score: number;
+}
+
+export interface CampaignReport {
+  campaign: {
+    id: number; name: string; objective: string; status: string;
+    goal_pieces: number; goal_leads: number; cadence_days: number; auto_publish: boolean;
+  };
+  funnel: Record<string, number>;
+  engagement: { impressions: number; clicks: number; engagements: number; leads: number; mqls: number; ctr_pct: number };
+  angles: AnglePerf[];
+  channels: { channel: string; pieces: number; published: number }[];
+  calendar: { window_days: number; counts: Record<string, number>; next_slot_at: string | null };
+  progress: { pieces_produced: number; goal_pieces: number; remaining_pieces: number; leads: number; goal_leads: number };
+  recommendations: { level: string; text: string }[];
+  generated_at: string;
+}
+
+export interface ReportsSummary {
+  campaigns: {
+    id: number; name: string; objective: string; status: string;
+    pieces_total: number; awaiting_approval: number; published: number; goal_pieces: number;
+  }[];
+  angles: AnglePerf[];
+  engagement: { impressions: number; clicks: number; engagements: number; leads: number; mqls: number; ctr_pct: number };
+  generated_at: string;
+}
+
+export interface MetricImportResult {
+  accepted: number;
+  rejected: number;
+  errors: { row: number; reason: string }[];
+  dry_run: boolean;
+  sample: Record<string, string | number>[];
+}
+
 export interface NurtureSequenceOut {
   id: number;
   name: string;
@@ -1190,6 +1235,16 @@ export const api = {
         "/marketing/calendar/fill-due", { method: "POST", body }),
     syncCalendar: () => request<Record<string, number>>("/marketing/calendar/sync", { method: "POST" }),
     cancelCalendarSlot: (id: number) => request<{ ok: boolean }>(`/marketing/calendar/${id}`, { method: "DELETE" }),
+
+    // intelligence: angle learning, repurpose, reports, metrics import
+    angles: (params: { campaign_id?: number } = {}) =>
+      request<AnglePerf[]>("/marketing/analytics/angles", { query: params as Record<string, string | number> }),
+    repurpose: (id: number, channels: string[]) =>
+      request<ContentPieceOut[]>(`/marketing/content/${id}/repurpose`, { method: "POST", body: { channels } }),
+    reportCampaign: (id: number) => request<CampaignReport>(`/marketing/reports/campaign/${id}`),
+    reportsSummary: () => request<ReportsSummary>("/marketing/reports/summary"),
+    importMetrics: (body: { csv: string; dry_run?: boolean; source?: string }) =>
+      request<MetricImportResult>("/marketing/metrics/import", { method: "POST", body }),
 
     run: () => request<{ started: boolean; message: string }>("/marketing/run", { method: "POST" }),
   },

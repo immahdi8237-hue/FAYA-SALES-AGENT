@@ -64,12 +64,14 @@ def plan_campaign(db: Session, campaign: Campaign, *, start: datetime | None = N
     Slots are created as `empty` only — this plans work, it does not produce or publish content.
     """
     from app.ai import marketing_engine as me
+    from app.services import marketing_learning
 
     start = _aware(start or _utcnow())
     window_end = start + timedelta(days=max(1, days))
     cadence = timedelta(days=max(1, campaign.cadence_days or 7))
     context = me.build_campaign_context(db, campaign)
     has_case = bool(context.get("has_case"))
+    boost = marketing_learning.best_angle(db, campaign.id)
     produced = db.scalar(select(func.count()).select_from(ContentPiece).where(
         ContentPiece.campaign_id == campaign.id)) or 0
 
@@ -80,7 +82,7 @@ def plan_campaign(db: Session, campaign: Campaign, *, start: datetime | None = N
         while cursor <= window_end:
             date_key = cursor.date().isoformat()
             if date_key not in taken:
-                angle = me.next_angle(campaign.id, produced, has_case)
+                angle = me.next_angle(campaign.id, produced, has_case, boost=boost)
                 slot = CalendarSlot(campaign_id=campaign.id, channel_key=key,
                                     slot_date=cursor.replace(hour=9, minute=0, second=0, microsecond=0),
                                     angle=angle, status="empty")
@@ -103,6 +105,7 @@ def fill_slot(db: Session, slot: CalendarSlot, *, record_activity: bool = True) 
     generation. Returns the existing piece if the slot is already filled with a live one.
     """
     from app.ai import marketing_engine as me
+    from app.services import marketing_learning
     from app.services.marketing import _make_piece
 
     if slot.content_piece_id:
@@ -121,7 +124,8 @@ def fill_slot(db: Session, slot: CalendarSlot, *, record_activity: bool = True) 
     context["audience"] = campaign.audience or {}
     produced = db.scalar(select(func.count()).select_from(ContentPiece).where(
         ContentPiece.campaign_id == campaign.id)) or 0
-    angle = slot.angle or me.next_angle(campaign.id, produced, bool(context.get("has_case")))
+    angle = slot.angle or me.next_angle(campaign.id, produced, bool(context.get("has_case")),
+                                        boost=marketing_learning.best_angle(db, campaign.id))
     piece = _make_piece(db, campaign, channel, context, angle, produced, record_activity)
     slot.content_piece_id = piece.id
     slot.status = "filled"

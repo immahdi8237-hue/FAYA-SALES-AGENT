@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import {
+  BarChart3,
   CalendarDays,
   CalendarPlus,
   Check,
@@ -12,7 +13,9 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
+  Shuffle,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -29,13 +32,17 @@ import { useAuth } from "@/lib/auth";
 import {
   api,
   ApiError,
+  type AnglePerf,
   type CalendarSlotRow,
   type CalendarView,
+  type CampaignReport,
   type ContentPieceOut,
   type MarketingCampaignIn,
   type MarketingCampaignOut,
   type MarketingChannelOut,
+  type MetricImportResult,
   type NurtureSequenceOut,
+  type ReportsSummary,
 } from "@/lib/api";
 import { faNum } from "@/lib/format";
 
@@ -44,6 +51,7 @@ const TABS = [
   { key: "campaigns", label: "کمپین‌ها" },
   { key: "content", label: "استودیو محتوا" },
   { key: "calendar", label: "تقویم محتوایی" },
+  { key: "reports", label: "گزارش عملکرد" },
   { key: "channels", label: "کانال‌ها" },
   { key: "nurture", label: "پرورش سرنخ" },
 ] as const;
@@ -120,6 +128,7 @@ export default function MarketingPage() {
       {tab === "campaigns" && <CampaignsTab />}
       {tab === "content" && <ContentTab />}
       {tab === "calendar" && <CalendarTab />}
+      {tab === "reports" && <ReportsTab />}
       {tab === "channels" && <ChannelsTab />}
       {tab === "nurture" && <NurtureTab />}
     </AppShell>
@@ -507,6 +516,7 @@ function ContentTab() {
           piece={detail}
           campaigns={campaigns.data ?? []}
           canApprove={canApprove}
+          canWrite={isSalesManager || isAdmin}
           onClose={() => setDetail(null)}
           onChanged={() => { content.reload(); setDetail(null); }}
         />
@@ -516,11 +526,12 @@ function ContentTab() {
 }
 
 function ContentDetailModal({
-  piece, campaigns, canApprove, onClose, onChanged,
+  piece, campaigns, canApprove, canWrite, onClose, onChanged,
 }: {
   piece: ContentPieceOut;
   campaigns: MarketingCampaignOut[];
   canApprove: boolean;
+  canWrite: boolean;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -528,6 +539,7 @@ function ContentDetailModal({
   const [body, setBody] = useState(piece.body);
   const [sched, setSched] = useState("");
   const [busy, setBusy] = useState(false);
+  const [targets, setTargets] = useState<string[]>([]);
 
   async function run(fn: () => Promise<unknown>, msg: string) {
     setBusy(true);
@@ -577,6 +589,33 @@ function ContentDetailModal({
             onClick={() => run(() => api.marketing.publishContent(piece.id), "تلاش انتشار ثبت شد")}>
             <Send size={14} aria-hidden /> انتشار حالا
           </button>
+        )}
+        {canWrite && piece.status !== "rejected" && (
+          <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
+            <p className="mb-2 text-xs font-bold text-slate-600 dark:text-slate-300">
+              <Shuffle size={13} className="ml-1 inline" aria-hidden /> بازاستفاده در کانال‌های دیگر
+            </p>
+            <p className="mb-2 text-[11px] text-slate-500">
+              همین پیام برای کانال‌های انتخابی بازتنظیم می‌شود و در درگاه تأیید انسانی قرار می‌گیرد؛ ادعا یا عدد تازه‌ای اضافه نمی‌شود.
+            </p>
+            <div className="mb-2 flex flex-wrap gap-2">
+              {Object.keys(CHANNEL_LABEL).filter((k) => k !== piece.channel_key).map((k) => (
+                <label key={k} className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] dark:border-slate-700">
+                  <input
+                    type="checkbox"
+                    className="accent-primary-600"
+                    checked={targets.includes(k)}
+                    onChange={(e) => setTargets((t) => (e.target.checked ? [...t, k] : t.filter((x) => x !== k)))}
+                  />
+                  {CHANNEL_LABEL[k] ?? k}
+                </label>
+              ))}
+            </div>
+            <button type="button" className="btn-secondary btn-sm" disabled={!targets.length || busy}
+              onClick={() => run(() => api.marketing.repurpose(piece.id, targets).then(() => undefined), "نسخه‌های بازاستفاده در صف تأیید قرار گرفت")}>
+              <Shuffle size={13} aria-hidden /> ساخت نسخه‌ها ({faNum(targets.length)})
+            </button>
+          </div>
         )}
       </div>
     </Modal>
@@ -988,6 +1027,220 @@ function PlanModal({
         </p>
       </div>
     </Modal>
+  );
+}
+
+const REC_TONE: Record<string, "amber" | "green" | "sky" | "slate"> = {
+  action: "amber", win: "green", info: "sky",
+};
+
+function AngleTable({ rows }: { rows: AnglePerf[] }) {
+  if (!rows.length) {
+    return (
+      <p className="text-[11px] text-slate-500">
+        هنوز متریک واقعی برای هیچ زاویه‌ای وارد نشده است. با «واردات متریک» داده‌های بازدید/کلیک/سرنخ را بارگذاری کنید تا اولویت‌بندی خودکار فعال شود.
+      </p>
+    );
+  }
+  return (
+    <div className="overflow-auto">
+      <table className="w-full text-right text-[11px]">
+        <thead className="text-slate-400">
+          <tr>
+            <th className="p-1.5 font-medium">زاویه</th>
+            <th className="p-1.5 font-medium">بازدید</th>
+            <th className="p-1.5 font-medium">کلیک</th>
+            <th className="p-1.5 font-medium">نرخ کلیک</th>
+            <th className="p-1.5 font-medium">تعامل</th>
+            <th className="p-1.5 font-medium">سرنخ</th>
+            <th className="p-1.5 font-medium">نمونه</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.angle} className="border-t border-slate-100 dark:border-slate-800">
+              <td className="p-1.5 font-bold text-slate-700 dark:text-slate-200">{ANGLE_LABEL[r.angle] ?? r.angle}</td>
+              <td className="num p-1.5">{faNum(r.impressions)}</td>
+              <td className="num p-1.5">{faNum(r.clicks)}</td>
+              <td className="num p-1.5">{faNum(r.ctr_pct)}٪</td>
+              <td className="num p-1.5">{faNum(r.engagements)}</td>
+              <td className="num p-1.5">{faNum(r.leads)}</td>
+              <td className="num p-1.5 text-slate-400">{faNum(r.samples)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function MetricsImportBox({ onDone }: { onDone: () => void }) {
+  const { toast } = useToast();
+  const [csv, setCsv] = useState("");
+  const [result, setResult] = useState<MetricImportResult | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(dryRun: boolean) {
+    if (!csv.trim()) { toast("متن CSV را وارد کنید", "error"); return; }
+    setBusy(true);
+    try {
+      const r = await api.marketing.importMetrics({ csv, dry_run: dryRun });
+      setResult(r);
+      if (!dryRun) { toast(`${faNum(r.accepted)} سطر وارد شد`, "success"); onDone(); }
+      else toast(`${faNum(r.accepted)} سطر معتبر، ${faNum(r.rejected)} نامعتبر`, "success");
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "واردات ناموفق بود", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <p className="text-[11px] text-slate-500">
+        خروجی واقعی داشبورد کانال را بچسبانید. ستون‌های پذیرفته: هر یک از <code className="num">campaign_id</code>/
+        <code className="num">content_piece_id</code>/<code className="num">channel_key</code> و
+        <code className="num">impressions,clicks,engagements,leads,mqls</code>. فقط اعداد واقعی ثبت می‌شوند؛ سطرهای نامعتبر رد گزارش می‌شوند.
+      </p>
+      <textarea
+        className="input num min-h-[6rem] font-mono text-[11px]"
+        dir="ltr"
+        placeholder={"content_piece_id,impressions,clicks,leads\n12,1500,60,3"}
+        value={csv}
+        onChange={(e) => setCsv(e.target.value)}
+      />
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => submit(true)}>
+          <Upload size={13} aria-hidden /> پیش‌نمایش اعتبارسنجی
+        </button>
+        <button type="button" className="btn-primary btn-sm" disabled={busy} onClick={() => submit(false)}>
+          <Upload size={13} aria-hidden /> ثبت متریک‌ها
+        </button>
+      </div>
+      {result && (
+        <div className="rounded-lg border border-slate-200 p-2 text-[11px] dark:border-slate-800">
+          <span className="num text-emerald-600 dark:text-emerald-400">{faNum(result.accepted)} پذیرفته</span>
+          {" · "}
+          <span className="num text-rose-500">{faNum(result.rejected)} رد</span>
+          {result.dry_run && <span className="mr-1 text-slate-400">(پیش‌نمایش، بدون ذخیره)</span>}
+          {!!result.errors.length && (
+            <ul className="mt-1 space-y-0.5 text-rose-500">
+              {result.errors.slice(0, 8).map((e, i) => (
+                <li key={i} className="num">سطر {faNum(e.row)}: {e.reason}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ReportsTab() {
+  const { isSalesManager } = useAuth();
+  const summary = useApi(() => api.marketing.reportsSummary(), []);
+  const [sel, setSel] = useState<number | null>(null);
+  const report = useApi(
+    () => (sel ? api.marketing.reportCampaign(sel) : Promise.resolve(null as CampaignReport | null)),
+    [sel],
+  );
+
+  if (summary.loading) return <CardSkeleton count={3} />;
+  if (summary.error) return <ErrorState message={summary.error} onRetry={summary.reload} />;
+  const data: ReportsSummary = summary.data ?? { campaigns: [], angles: [], engagement: { impressions: 0, clicks: 0, engagements: 0, leads: 0, mqls: 0, ctr_pct: 0 }, generated_at: "" };
+  const rep: CampaignReport | null = report.data ?? null;
+
+  return (
+    <div className="space-y-5">
+      <SectionCard
+        title="خلاصه عملکرد خط بازاریابی"
+        description="همهٔ اعداد فقط از رکوردهای واقعی (محتوا، توزیع، متریک‌های واردشده) ساخته می‌شوند؛ هیچ بازدیدی از خود ساخته نمی‌شود."
+      >
+        <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <Stat label="کمپین‌ها" value={data.campaigns.length} />
+          <Stat label="بازدید (ثبت‌شده)" value={data.engagement.impressions} />
+          <Stat label="نرخ کلیک %" value={data.engagement.ctr_pct} decimals />
+          <Stat label="سرنخ" value={data.engagement.leads} />
+        </div>
+        <div className="mb-4 space-y-2">
+          {data.campaigns.length ? data.campaigns.map((c) => (
+            <button
+              type="button"
+              key={c.id}
+              onClick={() => setSel(c.id)}
+              className={`flex w-full items-center justify-between rounded-xl border p-2.5 text-right text-xs transition-colors ${
+                sel === c.id ? "border-primary-500 bg-primary-50 dark:bg-primary-950/30" : "border-slate-200 hover:border-slate-300 dark:border-slate-800"
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <span className="font-bold text-slate-800 dark:text-slate-100">{c.name}</span>
+                <StatusPill label={CAMPAIGN_STATUS_LABEL[c.status] ?? c.status} tone={c.status === "active" ? "green" : "slate"} />
+              </span>
+              <span className="num flex items-center gap-2 text-[11px] text-slate-500">
+                <span>{faNum(c.published)}/{faNum(c.goal_pieces)} منتشر</span>
+                {c.awaiting_approval > 0 && <Badge tone="amber">{faNum(c.awaiting_approval)} در انتظار</Badge>}
+              </span>
+            </button>
+          )) : <p className="text-[11px] text-slate-500">کمپینی وجود ندارد.</p>}
+        </div>
+        <div>
+          <h4 className="mb-2 text-xs font-bold text-slate-600 dark:text-slate-300">
+            <BarChart3 size={13} className="ml-1 inline" aria-hidden /> رتبهٔ زاویه‌ها (کل)
+          </h4>
+          <AngleTable rows={data.angles} />
+        </div>
+      </SectionCard>
+
+      {sel && (report.loading ? <CardSkeleton count={2} /> : report.error ? (
+        <ErrorState message={report.error} onRetry={report.reload} />
+      ) : rep && (
+        <SectionCard title={`گزارش کمپین — ${rep.campaign.name}`} description={`زمان تولید گزارش: ${rep.generated_at.slice(0, 16).replace("T", " ")}`}>
+          <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Stat label="تولیدشده" value={rep.progress.pieces_produced} />
+            <Stat label="منتشرشده" value={rep.funnel.published} />
+            <Stat label={`سرنخ (هدف ${faNum(rep.progress.goal_leads || 0)})`} value={rep.progress.leads} />
+            <Stat label="اسلات پیش‌رو" value={rep.calendar.counts.scheduled + rep.calendar.counts.empty + rep.calendar.counts.filled} />
+          </div>
+
+          <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div>
+              <h4 className="mb-2 text-xs font-bold text-slate-600 dark:text-slate-300">کانال‌ها</h4>
+              <ul className="space-y-1 text-[11px]">
+                {rep.channels.map((ch) => (
+                  <li key={ch.channel} className="flex items-center justify-between rounded-lg border border-slate-200 px-2 py-1 dark:border-slate-800">
+                    <span>{CHANNEL_LABEL[ch.channel] ?? ch.channel}</span>
+                    <span className="num text-slate-500">{faNum(ch.published)}/{faNum(ch.pieces)}</span>
+                  </li>
+                ))}
+                {!rep.channels.length && <li className="text-slate-400">محتوایی برای این کمپین نیست.</li>}
+              </ul>
+            </div>
+            <div>
+              <h4 className="mb-2 text-xs font-bold text-slate-600 dark:text-slate-300">زاویه‌ها</h4>
+              <AngleTable rows={rep.angles} />
+            </div>
+          </div>
+
+          <div>
+            <h4 className="mb-2 text-xs font-bold text-slate-600 dark:text-slate-300">توصیه‌ها</h4>
+            <ul className="space-y-1.5">
+              {rep.recommendations.map((r, i) => (
+                <li key={i} className="flex items-start gap-2 text-[11px]">
+                  <Badge tone={REC_TONE[r.level] ?? "slate"}>{r.level}</Badge>
+                  <span className="text-slate-600 dark:text-slate-300">{r.text}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </SectionCard>
+      ))}
+
+      {isSalesManager && (
+        <SectionCard title="واردات متریک (CSV)" description="برای فعال‌شدن یادگیری زاویه و گزارش‌های واقعی. داده‌ها عیناً ثبت می‌شوند؛ چیزی ساخته نمی‌شود.">
+          <MetricsImportBox onDone={() => { summary.reload(); report.reload(); }} />
+        </SectionCard>
+      )}
+    </div>
   );
 }
 

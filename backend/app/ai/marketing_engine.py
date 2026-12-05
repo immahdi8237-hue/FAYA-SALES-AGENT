@@ -248,10 +248,19 @@ def build_campaign_context(db, campaign) -> dict:
     }
 
 
-def next_angle(campaign_id: int | None, produced_count: int, has_case: bool) -> str:
-    """Deterministic rotating angle so successive pieces vary; include 'case' only if verified."""
+def next_angle(campaign_id: int | None, produced_count: int, has_case: bool,
+               boost: str | None = None) -> str:
+    """Deterministic rotating angle so successive pieces vary; include 'case' only if verified.
+
+    `boost` (a real, metric-backed winning angle from marketing_learning) is given double weight in the
+    rotation. It is only honoured when it is an allowed angle for this campaign, so a boost can never
+    smuggle in a fabricated `case` angle when there is no verified portfolio.
+    """
     pool = list(ANGLES)
     if has_case:
         pool = ["problem_solution", "case", "how_to", "myth_bust", "offer"]
+    weighted = pool
+    if boost and boost in pool:
+        weighted = pool + [boost]
     seed = (campaign_id or 0) + produced_count
-    return pool[seed % len(pool)]
+    return weighted[seed % len(weighted)]
