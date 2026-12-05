@@ -51,14 +51,22 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "opportunities:read", "opportunities:write", "conversations:read", "conversations:write",
         "proposals:approve", "submissions:trigger", "pipeline:write", "sources:read",
         "campaigns:write", "reports:read", "notifications:read", "daily_run:trigger", "assignments:write",
+        "marketing:write", "content:approve", "channels:manage", "nurture:write",
     },
     "employee": {
         "opportunities:read", "opportunities:write", "conversations:read", "conversations:write",
         "pipeline:write", "sources:read", "reports:read", "notifications:read", "daily_run:trigger",
+        "marketing:write", "nurture:write",
     },
-    "technical_reviewer": {"opportunities:read", "conversations:read", "proposals:review", "reports:read", "notifications:read"},
+    "technical_reviewer": {"opportunities:read", "conversations:read", "proposals:review", "reports:read", "notifications:read", "content:approve"},
     "readonly": {"opportunities:read", "conversations:read", "sources:read", "reports:read", "notifications:read"},
 }
+
+# Content lifecycle (draft -> human approval gate -> schedule -> publish). Nothing is published
+# to a live audience without an explicit human approval, mirroring the proposal submission gate.
+CONTENT_STATUSES = ["draft", "awaiting_approval", "approved", "rejected", "scheduled", "published", "failed"]
+CAMPAIGN_STATUSES = ["draft", "active", "paused", "completed", "archived"]
+CAMPAIGN_OBJECTIVES = ["brand_awareness", "lead_gen", "product_launch", "content", "retarget", "nurture"]
 
 
 # --------------------------------------------------------------------------- company profile
@@ -671,6 +679,161 @@ class AppSetting(TimestampMixin, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     key: Mapped[str] = mapped_column(String(128), unique=True, index=True)
     value: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+# --------------------------------------------------------------------------- marketing
+class MarketingChannel(TimestampMixin, Base):
+    """An *owned* publishing destination (Telegram channel, email list, blog, LinkedIn page).
+    Distinct from discovery Sources. Publishing is human-approval-gated and evidence-based:
+    a channel may only auto-publish after its 'publish' capability is verified by a real or
+    synthetic (test) send. Credentials are Fernet-encrypted and never returned by the API."""
+
+    __tablename__ = "marketing_channels"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(64), unique=True, index=True)  # telegram_channel|email_list|website_blog|linkedin_page|instagram|test
+    name: Mapped[str] = mapped_column(String(128))
+    name_fa: Mapped[str] = mapped_column(String(128), default="")
+    # official_api | smtp | cms | manual | test_only
+    integration_kind: Mapped[str] = mapped_column(String(32), default="manual")
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(32), default="implemented")  # implemented|configured|operational|awaiting_credentials|error
+    config: Mapped[dict] = mapped_column(JSON, default=dict)  # non-sensitive (channel @name, audience label, base url)
+    encrypted_credentials: Mapped[str] = mapped_column(Text, default="")  # bot token / smtp overrides; never exposed
+    verified_capabilities: Mapped[dict] = mapped_column(JSON, default=dict)  # {"publish": {tested_at, evidence}}
+    max_items_per_day: Mapped[int] = mapped_column(Integer, default=5)
+    last_publish_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+
+
+class Campaign(TimestampMixin, Base):
+    """A real marketing campaign (Attract/Engage leg of the line) — NOT the discovery SearchProfile.
+    Groups content pieces and nurturing under an objective, channels, cadence and KPI targets."""
+
+    __tablename__ = "marketing_campaigns"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255))
+    objective: Mapped[str] = mapped_column(String(32), default="lead_gen", index=True)
+    status: Mapped[str] = mapped_column(String(32), default="draft", index=True)
+    theme: Mapped[str] = mapped_column(String(512), default="")            # موضوع/پیشنهاد محوری
+    services: Mapped[list] = mapped_column(JSON, default=list)            # canonical FAYA service names promoted
+    channels: Mapped[list] = mapped_column(JSON, default=list)            # marketing channel keys
+    audience: Mapped[dict] = mapped_column(JSON, default=dict)            # {industries, personas, segments}
+    cadence_days: Mapped[int] = mapped_column(Integer, default=7)         # content production interval
+    goal_pieces: Mapped[int] = mapped_column(Integer, default=8)          # pieces to produce
+    goal_leads: Mapped[int] = mapped_column(Integer, default=0)           # marketing-qualified leads target
+    budget: Mapped[float | None] = mapped_column(Float, nullable=True)
+    currency: Mapped[str] = mapped_column(String(16), default="IRR")
+    start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    auto_publish: Mapped[bool] = mapped_column(Boolean, default=False)    # only honoured for verified channels
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_from: Mapped[str] = mapped_column(String(16), default="manual")  # manual|autopilot
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+
+    content_pieces: Mapped[list[ContentPiece]] = relationship(back_populates="campaign", cascade="all, delete-orphan")
+
+
+class ContentPiece(TimestampMixin, Base):
+    """A marketing content asset produced for our own audience (blog/social/ad/email). Kept apart
+    from sales Proposals. Local-engine output is labelled model='local-rules' and must clear the
+    quality gate + human approval before it can be scheduled or published."""
+
+    __tablename__ = "marketing_content"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    campaign_id: Mapped[int | None] = mapped_column(ForeignKey("marketing_campaigns.id", ondelete="SET NULL"), nullable=True, index=True)
+    channel_key: Mapped[str] = mapped_column(String(64), default="", index=True)
+    kind: Mapped[str] = mapped_column(String(32), default="social_post", index=True)  # social_post|blog_article|ad_copy|email_newsletter|video_script
+    title: Mapped[str] = mapped_column(String(512), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    hashtags: Mapped[list] = mapped_column(JSON, default=list)
+    cta: Mapped[str] = mapped_column(String(512), default="")
+    angle: Mapped[str] = mapped_column(String(32), default="")            # problem_solution|how_to|myth_bust|case|offer
+    status: Mapped[str] = mapped_column(String(32), default="draft", index=True)
+    engine: Mapped[str] = mapped_column(String(32), default="local-rules")
+    model: Mapped[str] = mapped_column(String(128), default="")
+    validation: Mapped[dict] = mapped_column(JSON, default=dict)           # quality gate result
+    source_insight: Mapped[dict] = mapped_column(JSON, default=dict)       # provenance: services/cluster/opportunity ids
+    scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reject_reason: Mapped[str] = mapped_column(Text, default="")
+
+    campaign: Mapped[Campaign | None] = relationship(back_populates="content_pieces")
+    distributions: Mapped[list[Distribution]] = relationship(back_populates="content", cascade="all, delete-orphan")
+
+
+class Distribution(TimestampMixin, Base):
+    """Every publish attempt is logged; status confirmed only on a real channel acknowledgement
+    (Telegram API id / test channel), never assumed."""
+
+    __tablename__ = "marketing_distributions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    content_piece_id: Mapped[int] = mapped_column(ForeignKey("marketing_content.id", ondelete="CASCADE"), index=True)
+    channel_id: Mapped[int] = mapped_column(ForeignKey("marketing_channels.id", ondelete="RESTRICT"))
+    status: Mapped[str] = mapped_column(String(32), default="pending", index=True)  # pending|confirmed|failed|skipped
+    attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    external_url: Mapped[str] = mapped_column(String(768), default="")
+    external_ref: Mapped[str] = mapped_column(String(255), default="")
+    error_detail: Mapped[str] = mapped_column(Text, default="")
+    mode: Mapped[str] = mapped_column(String(32), default="manual")  # manual|autonomous|test
+
+    content: Mapped[ContentPiece] = relationship(back_populates="distributions")
+
+
+class NurtureSequence(TimestampMixin, Base):
+    """A timed drip applied to an audience contact (customer/opportunity). Messages are drafted by
+    the local engine; actual sending honours the same approval/verification gates as follow-ups."""
+
+    __tablename__ = "nurture_sequences"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255))
+    goal: Mapped[str] = mapped_column(String(32), default="engagement")   # engagement|reactivation|education|offer
+    channel_key: Mapped[str] = mapped_column(String(64), default="")
+    steps: Mapped[list] = mapped_column(JSON, default=list)               # [{order, delay_days, kind, message}]
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    stop_on_reply: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class NurtureEnrollment(TimestampMixin, Base):
+    __tablename__ = "nurture_enrollments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sequence_id: Mapped[int] = mapped_column(ForeignKey("nurture_sequences.id", ondelete="CASCADE"), index=True)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"), nullable=True, index=True)
+    opportunity_id: Mapped[int | None] = mapped_column(ForeignKey("opportunities.id", ondelete="CASCADE"), nullable=True, index=True)
+    current_step: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(32), default="active", index=True)  # active|completed|stopped|escalated
+    next_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_message: Mapped[str] = mapped_column(Text, default="")
+
+
+class MarketingMetric(TimestampMixin, Base):
+    """Honest engagement data. `source` records provenance: manual entry, CSV/import, or `derived`
+    from real app events (an opportunity collected from a campaign). Never fabricated by the agent."""
+
+    __tablename__ = "marketing_metrics"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    campaign_id: Mapped[int | None] = mapped_column(ForeignKey("marketing_campaigns.id", ondelete="CASCADE"), nullable=True, index=True)
+    content_piece_id: Mapped[int | None] = mapped_column(ForeignKey("marketing_content.id", ondelete="CASCADE"), nullable=True, index=True)
+    channel_key: Mapped[str] = mapped_column(String(64), default="", index=True)
+    impressions: Mapped[int] = mapped_column(Integer, default=0)
+    clicks: Mapped[int] = mapped_column(Integer, default=0)
+    engagements: Mapped[int] = mapped_column(Integer, default=0)
+    leads: Mapped[int] = mapped_column(Integer, default=0)
+    mqls: Mapped[int] = mapped_column(Integer, default=0)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    source: Mapped[str] = mapped_column(String(16), default="manual")  # manual|import|derived
 
 
 # Scoring weights stored in AppSetting under key "scoring_weights" with defaults from spec §11.

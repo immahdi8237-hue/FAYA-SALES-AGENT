@@ -255,7 +255,19 @@ async def _run_workflow(db: Session, report: ExecutionReport) -> dict:
                         f"{opp.title}\nامتیاز: {opp.score}\nمنبع: {opp.source_id}",
                         link=f"/opportunities/{opp.id}", urgency="high")
 
-    # 14. execution report
+    # 14. marketing line (autopilot): content, distribution, nurture, derived metrics
+    marketing_summary = {}
+    try:
+        from app.services.marketing_autopilot import run_marketing_cycle
+
+        marketing_summary = await run_marketing_cycle(db)
+        errors.extend(f"[marketing] {e}" for e in marketing_summary.get("errors", []))
+    except Exception as exc:
+        log.exception("marketing cycle failed")
+        marketing_summary = {"error": str(exc)}
+        errors.append(f"[marketing] {exc}")
+
+    # 15. execution report
     stats = dashboard_stats(db)
     recommendations = []
     if not sources:
@@ -269,6 +281,10 @@ async def _run_workflow(db: Session, report: ExecutionReport) -> dict:
     proposals_awaiting = stats.get("proposals_awaiting_approval", 0)
     if proposals_awaiting:
         recommendations.append(f"{proposals_awaiting} پیشنهاد در انتظار تأیید انسانی است.")
+    if marketing_summary.get("campaigns", 0) == 0:
+        recommendations.append("هیچ کمپین بازاریابی فعالی نیست — برای راه‌اندازی خط بازاریابی از بخش «بازاریابی» یک کمپین بسازید.")
+    if marketing_summary.get("staged_for_approval", 0):
+        recommendations.append(f"{marketing_summary['staged_for_approval']} قطعه محتوای بازاریابی در انتظار تأیید/انتشار است.")
 
     report.stats = {
         "sources_checked": [s.key for s in sources],
@@ -284,6 +300,7 @@ async def _run_workflow(db: Session, report: ExecutionReport) -> dict:
         "followups_created": followups_created,
         "followups_run": followup_run,
         "high_value_escalated": escalated,
+        "marketing": marketing_summary,
         "dashboard": stats,
     }
     report.per_source = per_source

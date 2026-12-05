@@ -1,0 +1,750 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Check,
+  Megaphone,
+  Pencil,
+  Play,
+  Plus,
+  Send,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import { AppShell } from "@/components/AppShell";
+import { SectionCard } from "@/components/SectionCard";
+import { Badge, StatusPill } from "@/components/Badge";
+import { ErrorState } from "@/components/ErrorState";
+import { CardSkeleton } from "@/components/Loading";
+import { EmptyState } from "@/components/EmptyState";
+import { Modal } from "@/components/Modal";
+import { useToast } from "@/components/Toast";
+import { Field, Input, Toggle } from "@/components/Field";
+import { useApi } from "@/lib/useApi";
+import { useAuth } from "@/lib/auth";
+import {
+  api,
+  ApiError,
+  type ContentPieceOut,
+  type MarketingCampaignIn,
+  type MarketingCampaignOut,
+  type MarketingChannelOut,
+  type NurtureSequenceOut,
+} from "@/lib/api";
+import { faNum } from "@/lib/format";
+
+const TABS = [
+  { key: "overview", label: "نمای کلی" },
+  { key: "campaigns", label: "کمپین‌ها" },
+  { key: "content", label: "استودیو محتوا" },
+  { key: "channels", label: "کانال‌ها" },
+  { key: "nurture", label: "پرورش سرنخ" },
+] as const;
+
+const CONTENT_STATUS_LABEL: Record<string, string> = {
+  draft: "پیش‌نویس",
+  awaiting_approval: "در انتظار تأیید",
+  approved: "تأییدشده",
+  rejected: "ردشده",
+  scheduled: "زمان‌بندی‌شده",
+  published: "منتشرشده",
+  failed: "ناموفق",
+};
+const CONTENT_STATUS_TONE: Record<string, "slate" | "amber" | "sky" | "green" | "red" | "violet"> = {
+  draft: "slate",
+  awaiting_approval: "amber",
+  approved: "sky",
+  rejected: "red",
+  scheduled: "violet",
+  published: "green",
+  failed: "red",
+};
+const CAMPAIGN_STATUS_LABEL: Record<string, string> = {
+  draft: "پیش‌نویس",
+  active: "فعال",
+  paused: "متوقف",
+  completed: "تکمیل‌شده",
+  archived: "بایگانی",
+};
+const CHANNEL_LABEL: Record<string, string> = {
+  telegram_channel: "کانال تلگرام",
+  email_list: "خبرنامه ایمیلی",
+  website_blog: "وبلاگ سایت",
+  linkedin_page: "صفحه لینکدین",
+  instagram: "اینستاگرام",
+  test: "کانال تست",
+};
+
+export default function MarketingPage() {
+  const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("overview");
+  return (
+    <AppShell title="بازاریابی">
+      <div className="mb-4 flex flex-wrap gap-1.5">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setTab(t.key)}
+            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+              tab === t.key
+                ? "bg-primary-600 text-white"
+                : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === "overview" && <OverviewTab />}
+      {tab === "campaigns" && <CampaignsTab />}
+      {tab === "content" && <ContentTab />}
+      {tab === "channels" && <ChannelsTab />}
+      {tab === "nurture" && <NurtureTab />}
+    </AppShell>
+  );
+}
+
+// ------------------------------------------------------------------ overview
+function OverviewTab() {
+  const a = useApi(() => api.marketing.analytics(), []);
+  const run = useApi(() => api.marketing.analyticsCampaigns(), []);
+  const { toast } = useToast();
+  const { isSalesManager } = useAuth();
+  const [busy, setBusy] = useState(false);
+
+  async function triggerRun() {
+    setBusy(true);
+    try {
+      const r = await api.marketing.run();
+      toast(r.message, "success");
+      setTimeout(() => {
+        a.reload();
+        run.reload();
+      }, 4000);
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "اجرا ناموفق بود", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (a.loading) return <CardSkeleton count={4} />;
+  if (a.error) return <ErrorState message={a.error} onRetry={a.reload} />;
+  const ov = a.data!;
+  const f = ov.funnel;
+
+  return (
+    <div className="space-y-5">
+      <SectionCard
+        title="عملکرد خط بازاریابی"
+        description="اعداد فقط از رویدادهای واقعی ثبت‌شده محاسبه می‌شوند؛ هیچ بازدیدی از خود ساخته نمی‌شود."
+        actions={
+          isSalesManager ? (
+            <button type="button" className="btn-primary btn-sm" onClick={triggerRun} disabled={busy}>
+              <Play size={14} aria-hidden />
+              {busy ? "در حال اجرا…" : "اجرای چرخه بازاریابی"}
+            </button>
+          ) : undefined
+        }
+      >
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <Stat label="کمپین فعال" value={ov.campaigns_active} />
+          <Stat label="در انتظار تأیید" value={f.awaiting_approval} />
+          <Stat label="تأییدشده" value={f.approved} />
+          <Stat label="منتشرشده" value={f.published} />
+          <Stat label="لیدها" value={ov.engagement.leads} />
+          <Stat label="MQL" value={ov.engagement.mqls} />
+          <Stat label="بازدید (ثبت‌شده)" value={ov.engagement.impressions} />
+          <Stat label="نرخ کلیک %" value={ov.engagement.ctr_pct} decimals />
+        </div>
+      </SectionCard>
+
+      {ov.channels.length > 0 && (
+        <SectionCard title="توزیع محتوا به تفکیک کانال">
+          <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
+            {ov.channels.map((c) => (
+              <li key={c.channel} className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-800">
+                <span className="font-medium text-slate-700 dark:text-slate-200">
+                  {CHANNEL_LABEL[c.channel] ?? c.channel}
+                </span>
+                <span className="num text-slate-500">
+                  {faNum(c.published)} / {faNum(c.pieces)} منتشرشده
+                </span>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      )}
+
+      <SectionCard title="کمپین‌ها">
+        {run.loading ? (
+          <CardSkeleton count={2} />
+        ) : !(run.data ?? []).length ? (
+          <EmptyState title="کمپینی ثبت نشده" description="از تب «کمپین‌ها» یک کمپین بسازید." icon={<Megaphone size={38} strokeWidth={1.25} aria-hidden />} />
+        ) : (
+          <ul className="space-y-2">
+            {run.data!.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-800">
+                <span className="font-bold text-slate-800 dark:text-slate-100">{c.name}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusPill label={CAMPAIGN_STATUS_LABEL[c.status] ?? c.status} tone={c.status === "active" ? "green" : "slate"} />
+                  <span className="num text-emerald-600">منتشر {faNum(c.published)}</span>
+                  <span className="num text-amber-600">تأیید {faNum(c.awaiting_approval)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SectionCard>
+    </div>
+  );
+}
+
+function Stat({ label, value, decimals }: { label: string; value: number; decimals?: boolean }) {
+  return (
+    <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+      <div className="text-[11px] text-slate-500 dark:text-slate-400">{label}</div>
+      <div className="num mt-1 text-xl font-extrabold text-slate-800 dark:text-slate-100">
+        {decimals ? value.toFixed(1) : faNum(Math.round(value))}
+      </div>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------- campaigns
+function CampaignsTab() {
+  const { toast } = useToast();
+  const { isSalesManager } = useAuth();
+  const campaigns = useApi(() => api.marketing.listCampaigns(), []);
+  const channels = useApi(() => api.marketing.listChannels(), []);
+  const [editing, setEditing] = useState<MarketingCampaignOut | "new" | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function generate(c: MarketingCampaignOut) {
+    setBusy(true);
+    try {
+      const pieces = await api.marketing.generate(c.id, { count: 1 });
+      toast(`${pieces.length} محتوا تولید شد و در درگاه تأیید قرار گرفت`, "success");
+      campaigns.reload();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "تولید محتوا ناموفق بود", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (campaigns.loading) return <CardSkeleton count={3} />;
+  if (campaigns.error) return <ErrorState message={campaigns.error} onRetry={campaigns.reload} />;
+  const items = campaigns.data ?? [];
+
+  return (
+    <div className="space-y-5">
+      <SectionCard
+        title="کمپین‌های بازاریابی"
+        description="محتوا بر اساس پروفایل تأییدشده شرکت و فقط با موتور محلی/هوش مصنوعی سالم تولید می‌شود."
+        actions={isSalesManager ? (
+          <button type="button" className="btn-primary btn-sm" onClick={() => setEditing("new")}>
+            <Plus size={14} aria-hidden /> کمپین جدید
+          </button>
+        ) : undefined}
+      >
+        {!items.length ? (
+          <EmptyState title="کمپینی وجود ندارد" description="یک کمپین با هدف، کانال‌ها و خدمات هدف بسازید." icon={<Megaphone size={38} strokeWidth={1.25} aria-hidden />} />
+        ) : (
+          <ul className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {items.map((c) => (
+              <li key={c.id} className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">{c.name}</h3>
+                    <p className="mt-1 text-[11px] text-slate-500 line-clamp-2">{c.theme || "بدون موضوع محوری"}</p>
+                  </div>
+                  <StatusPill label={CAMPAIGN_STATUS_LABEL[c.status] ?? c.status} tone={c.status === "active" ? "green" : "slate"} />
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]">
+                  {(c.channels ?? []).map((k) => (
+                    <Badge key={k} tone="violet">{CHANNEL_LABEL[k] ?? k}</Badge>
+                  ))}
+                  {(c.services ?? []).slice(0, 3).map((s) => (
+                    <Badge key={s} tone="indigo">{s}</Badge>
+                  ))}
+                  <span className="num text-slate-400">
+                    تولیدشده {faNum(c.pieces_produced)}/{faNum(c.goal_pieces)}
+                  </span>
+                  {c.auto_publish && <Badge tone="amber">انتشار خودکار (کانال‌های تأییدشده)</Badge>}
+                </div>
+                {isSalesManager && (
+                  <div className="mt-3 flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => generate(c)} disabled={busy}>
+                      <Plus size={13} aria-hidden /> تولید محتوا
+                    </button>
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => setEditing(c)}>
+                      <Pencil size={13} aria-hidden /> ویرایش
+                    </button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </SectionCard>
+
+      {editing !== null && (
+        <CampaignModal
+          campaign={editing === "new" ? null : editing}
+          channelKeys={(channels.data ?? []).map((c) => c.key)}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); campaigns.reload(); }}
+        />
+      )}
+    </div>
+  );
+}
+
+function CampaignModal({
+  campaign, channelKeys, onClose, onSaved,
+}: {
+  campaign: MarketingCampaignOut | null;
+  channelKeys: string[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { toast } = useToast();
+  const [form, setForm] = useState<MarketingCampaignIn>(
+    campaign
+      ? {
+          name: campaign.name, objective: campaign.objective, status: campaign.status, theme: campaign.theme,
+          services: campaign.services, channels: campaign.channels, cadence_days: campaign.cadence_days,
+          goal_pieces: campaign.goal_pieces, goal_leads: campaign.goal_leads, auto_publish: campaign.auto_publish,
+        }
+      : { name: "", objective: "lead_gen", status: "active", theme: "", services: [], channels: ["test"], goal_pieces: 8 }
+  );
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    if (!form.name.trim()) { toast("نام کمپین الزامی است", "error"); return; }
+    setBusy(true);
+    try {
+      if (campaign) { await api.marketing.updateCampaign(campaign.id, form); toast("کمپین به‌روزرسانی شد", "success"); }
+      else { await api.marketing.createCampaign(form); toast("کمپین جدید ایجاد شد", "success"); }
+      onSaved();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "ذخیره ناموفق بود", "error");
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <Modal open onClose={onClose} wide title={campaign ? `ویرایش کمپین — ${campaign.name}` : "کمپین جدید"}
+      footer={<>
+        <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>انصراف</button>
+        <button type="button" className="btn-primary" onClick={save} disabled={busy}>{busy ? "در حال ذخیره…" : "ذخیره"}</button>
+      </>}>
+      <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <Field label="نام کمپین" required>
+            <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+          </Field>
+          <Field label="موضوع محوری">
+            <Input value={form.theme ?? ""} onChange={(e) => setForm((f) => ({ ...f, theme: e.target.value }))} />
+          </Field>
+          <Field label="هدف">
+            <select className="input" value={form.objective} onChange={(e) => setForm((f) => ({ ...f, objective: e.target.value }))}>
+              <option value="lead_gen">تولید سرنخ</option>
+              <option value="brand_awareness">آگاهی از برند</option>
+              <option value="product_launch">معرفی محصول</option>
+              <option value="content">محتوا</option>
+              <option value="nurture">پرورش</option>
+            </select>
+          </Field>
+          <Field label="وضعیت">
+            <select className="input" value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}>
+              <option value="draft">پیش‌نویس</option>
+              <option value="active">فعال</option>
+              <option value="paused">متوقف</option>
+              <option value="completed">تکمیل‌شده</option>
+            </select>
+          </Field>
+          <Field label={`هدف محتوا: ${faNum(form.goal_pieces ?? 8)}`}>
+            <input type="range" min={1} max={30} value={form.goal_pieces ?? 8}
+              onChange={(e) => setForm((f) => ({ ...f, goal_pieces: Number(e.target.value) }))}
+              className="w-full accent-primary-600" aria-label="هدف محتوا" />
+          </Field>
+          <Field label={`فاصله تولید (روز): ${faNum(form.cadence_days ?? 7)}`}>
+            <input type="range" min={1} max={30} value={form.cadence_days ?? 7}
+              onChange={(e) => setForm((f) => ({ ...f, cadence_days: Number(e.target.value) }))}
+              className="w-full accent-primary-600" aria-label="فاصله تولید" />
+          </Field>
+        </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <Field label="خدمات هدف (با Enter)">
+            <ChipsInput items={form.services ?? []} onChange={(v) => setForm((f) => ({ ...f, services: v }))} />
+          </Field>
+          <div>
+            <p className="label">کانال‌ها</p>
+            <div className="flex flex-wrap gap-2">
+              {channelKeys.map((k) => {
+                const sel = (form.channels ?? []).includes(k);
+                return (
+                  <button key={k} type="button" aria-pressed={sel}
+                    onClick={() => setForm((f) => ({ ...f, channels: sel ? (f.channels ?? []).filter((x) => x !== k) : [...(f.channels ?? []), k] }))}
+                    className={`rounded-full border px-3 py-1 text-[11px] font-medium ${sel ? "border-primary-600 bg-primary-600 text-white" : "border-slate-300 text-slate-600 dark:border-slate-700 dark:text-slate-300"}`}>
+                    {CHANNEL_LABEL[k] ?? k}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+        <Toggle checked={form.auto_publish ?? false} onChange={(v) => setForm((f) => ({ ...f, auto_publish: v }))}
+          label="انتشار خودکار (فقط کانال‌های تأییدشده؛ محتوا همچنان در درگاه انسانی می‌ماند)" />
+      </div>
+    </Modal>
+  );
+}
+
+// -------------------------------------------------------------------- content
+function ContentTab() {
+  const { toast } = useToast();
+  const { isSalesManager, isAdmin } = useAuth();
+  const [status, setStatus] = useState("awaiting_approval");
+  const content = useApi(() => api.marketing.listContent({ status, page_size: 50 }), [status]);
+  const campaigns = useApi(() => api.marketing.listCampaigns(), []);
+  const [detail, setDetail] = useState<ContentPieceOut | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+
+  const canApprove = isAdmin || isSalesManager;
+
+  async function act(p: ContentPieceOut, fn: () => Promise<unknown>, msg: string) {
+    setBusy(p.id);
+    try { await fn(); toast(msg, "success"); content.reload(); if (detail?.id === p.id) setDetail(null); }
+    catch (err) { toast(err instanceof ApiError ? err.detail : "عملیات ناموفق بود", "error"); }
+    finally { setBusy(null); }
+  }
+
+  return (
+    <div className="space-y-5">
+      <SectionCard
+        title="استودیو محتوا"
+        description="هیچ محتوایی بدون تأیید انسانی منتشر نمی‌شود. انتشار خودکار فقط برای کانال‌های تأییدشده."
+        actions={
+          <select className="input h-9 w-auto text-xs" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="awaiting_approval">در انتظار تأیید</option>
+            <option value="approved">تأییدشده</option>
+            <option value="scheduled">زمان‌بندی‌شده</option>
+            <option value="published">منتشرشده</option>
+            <option value="draft">پیش‌نویس</option>
+            <option value="">همه</option>
+          </select>
+        }
+      >
+        {content.loading ? <CardSkeleton count={3} /> : content.error ? (
+          <ErrorState message={content.error} onRetry={content.reload} />
+        ) : !(content.data ?? []).length ? (
+          <EmptyState title="محتوایی در این وضعیت نیست" icon={<Megaphone size={38} strokeWidth={1.25} aria-hidden />} />
+        ) : (
+          <ul className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {content.data!.map((p) => (
+              <li key={p.id} className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+                <div className="flex items-start justify-between gap-2">
+                  <button type="button" onClick={() => setDetail(p)} className="text-right">
+                    <h3 className="text-sm font-bold text-slate-800 hover:text-primary-600 dark:text-slate-100">{p.title || "(بدون تیتر)"}</h3>
+                  </button>
+                  <StatusPill label={CONTENT_STATUS_LABEL[p.status] ?? p.status} tone={CONTENT_STATUS_TONE[p.status] ?? "slate"} />
+                </div>
+                <p className="mt-2 text-[11px] text-slate-500 line-clamp-3 whitespace-pre-wrap">{p.body}</p>
+                <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+                  <Badge tone="violet">{CHANNEL_LABEL[p.channel_key] ?? p.channel_key}</Badge>
+                  <Badge tone="slate">{p.engine}</Badge>
+                  {p.hashtags?.slice(0, 4).map((h) => <Badge key={h} tone="sky">{h}</Badge>)}
+                </div>
+                <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  {canApprove && p.status === "awaiting_approval" && (
+                    <button type="button" className="btn-primary btn-sm" onClick={() => act(p, () => api.marketing.approveContent(p.id), "محتوا تأیید شد")} disabled={busy === p.id}>
+                      <Check size={13} aria-hidden /> تأیید
+                    </button>
+                  )}
+                  {canApprove && p.status === "awaiting_approval" && (
+                    <button type="button" className="btn-secondary btn-sm text-rose-600 dark:text-rose-400" onClick={() => act(p, () => api.marketing.rejectContent(p.id, "رد دستی"), "محتوا رد شد")} disabled={busy === p.id}>
+                      <X size={13} aria-hidden /> رد
+                    </button>
+                  )}
+                  {isSalesManager && p.status === "approved" && (
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => act(p, () => api.marketing.publishContent(p.id), "انتشار انجام شد")} disabled={busy === p.id}>
+                      <Send size={13} aria-hidden /> انتشار
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SectionCard>
+
+      {detail && (
+        <ContentDetailModal
+          piece={detail}
+          campaigns={campaigns.data ?? []}
+          canApprove={canApprove}
+          onClose={() => setDetail(null)}
+          onChanged={() => { content.reload(); setDetail(null); }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ContentDetailModal({
+  piece, campaigns, canApprove, onClose, onChanged,
+}: {
+  piece: ContentPieceOut;
+  campaigns: MarketingCampaignOut[];
+  canApprove: boolean;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const { toast } = useToast();
+  const [body, setBody] = useState(piece.body);
+  const [sched, setSched] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function run(fn: () => Promise<unknown>, msg: string) {
+    setBusy(true);
+    try { await fn(); toast(msg, "success"); onChanged(); }
+    catch (err) { toast(err instanceof ApiError ? err.detail : "عملیات ناموفق بود", "error"); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <Modal open onClose={onClose} wide title={piece.title || "جزئیات محتوا"}
+      footer={<>
+        <button type="button" className="btn-secondary" onClick={onClose}>بستن</button>
+        {canApprove && piece.status === "awaiting_approval" && (
+          <button type="button" className="btn-primary" disabled={busy}
+            onClick={() => run(() => api.marketing.approveContent(piece.id, { edited_content: body }), "تأیید و ذخیره شد")}>
+            تأیید با ویرایش
+          </button>
+        )}
+      </>}>
+      <div className="space-y-3">
+        <div className="flex flex-wrap gap-2 text-[11px]">
+          <StatusPill label={CONTENT_STATUS_LABEL[piece.status] ?? piece.status} tone={CONTENT_STATUS_TONE[piece.status] ?? "slate"} />
+          <Badge tone="violet">{CHANNEL_LABEL[piece.channel_key] ?? piece.channel_key}</Badge>
+          <Badge tone="slate">موتور: {piece.engine}</Badge>
+          {piece.campaign_id && <Badge tone="indigo">کمپین #{faNum(piece.campaign_id)}: {campaigns.find((c) => c.id === piece.campaign_id)?.name ?? ""}</Badge>}
+        </div>
+        <Field label="متن محتوا">
+          <textarea className="input min-h-[12rem] font-body" value={body} onChange={(e) => setBody(e.target.value)} dir="rtl" />
+        </Field>
+        {!!piece.hashtags?.length && <div className="flex flex-wrap gap-1.5">{piece.hashtags.map((h) => <Badge key={h} tone="sky">{h}</Badge>)}</div>}
+        {piece.validation && !!Object.keys(piece.validation).length && (
+          <pre className="overflow-auto rounded-lg bg-slate-50 p-2 text-[10px] text-slate-500 dark:bg-slate-900">{JSON.stringify(piece.validation, null, 2)}</pre>
+        )}
+        {canApprove && piece.status === "approved" && (
+          <div className="flex items-end gap-2">
+            <Field label="زمان‌بندی انتشار (مثلاً 2026-12-10T10:00)">
+              <Input type="datetime-local" value={sched} onChange={(e) => setSched(e.target.value)} />
+            </Field>
+            <button type="button" className="btn-secondary" disabled={!sched || busy}
+              onClick={() => run(() => api.marketing.scheduleContent(piece.id, sched), "زمان‌بندی شد")}>
+              زمان‌بندی
+            </button>
+          </div>
+        )}
+        {piece.status === "approved" && (
+          <button type="button" className="btn-primary" disabled={busy}
+            onClick={() => run(() => api.marketing.publishContent(piece.id), "تلاش انتشار ثبت شد")}>
+            <Send size={14} aria-hidden /> انتشار حالا
+          </button>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------- channels
+function ChannelsTab() {
+  const { toast } = useToast();
+  const { isSalesManager, isAdmin } = useAuth();
+  const channels = useApi(() => api.marketing.listChannels(), []);
+  const [creds, setCreds] = useState<MarketingChannelOut | null>(null);
+
+  async function verify(c: MarketingChannelOut) {
+    try {
+      const r = await api.marketing.verifyChannel(c.id);
+      toast(r.verified ? "توانایی انتشار تأیید شد" : `تأیید نشد: ${r.detail}`, r.verified ? "success" : "error");
+      channels.reload();
+    } catch (err) { toast(err instanceof ApiError ? err.detail : "تأیید ناموفق بود", "error"); }
+  }
+  async function toggle(c: MarketingChannelOut) {
+    try { await api.marketing.updateChannel(c.id, { is_enabled: !c.is_enabled }); channels.reload(); }
+    catch (err) { toast(err instanceof ApiError ? err.detail : "تغییر وضعیت ناموفق بود", "error"); }
+  }
+
+  if (channels.loading) return <CardSkeleton count={3} />;
+  if (channels.error) return <ErrorState message={channels.error} onRetry={channels.reload} />;
+
+  return (
+    <SectionCard title="کانال‌های انتشار مالکیت‌شده"
+      description="انتشار خودکار فقط پس از تأیید واقعی/آزمون توانایی publish فعال می‌شود. اعتبارنامه‌ها هرگز نمایش داده نمی‌شوند.">
+      <ul className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {channels.data!.map((c) => {
+          const verified = !!c.verified_capabilities?.publish;
+          return (
+            <li key={c.id} className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">{c.name_fa || c.name}</h3>
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                    <span>{c.integration_kind}</span>
+                    <span className="num">سقف روزانه: {faNum(c.max_items_per_day)}</span>
+                    {c.credential_hint && <span>حساب: {c.credential_hint}</span>}
+                  </div>
+                </div>
+                <div className="flex flex-col items-end gap-1">
+                  <StatusPill label={verified ? "انتشار تأییدشده" : "تأییدنشده"} tone={verified ? "green" : "amber"} />
+                  <StatusPill label={c.is_enabled ? "فعال" : "غیرفعال"} tone={c.is_enabled ? "sky" : "slate"} />
+                </div>
+              </div>
+              {c.last_error && <p className="mt-2 text-[11px] text-rose-500">{c.last_error}</p>}
+              {isSalesManager && (
+                <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <button type="button" className="btn-secondary btn-sm" onClick={() => setCreds(c)}>
+                    <ShieldCheck size={13} aria-hidden /> اعتبارنامه
+                  </button>
+                  <button type="button" className="btn-secondary btn-sm" onClick={() => verify(c)}>
+                    <ShieldCheck size={13} aria-hidden /> تست و تأیید
+                  </button>
+                  <Toggle checked={c.is_enabled} onChange={() => toggle(c)} label={c.is_enabled ? "فعال" : "غیرفعال"} disabled={!isSalesManager} />
+                </div>
+              )}
+              {isAdmin && c.key === "test" && <span className="mt-2 inline-block text-[11px] text-slate-400">کانال تست — برای اعتبارسنجی خط انتشار</span>}
+            </li>
+          );
+        })}
+      </ul>
+      {creds && <CredentialsModal channel={creds} onClose={() => setCreds(null)} onSaved={() => { setCreds(null); channels.reload(); }} />}
+    </SectionCard>
+  );
+}
+
+function CredentialsModal({ channel, onClose, onSaved }: { channel: MarketingChannelOut; onClose: () => void; onSaved: () => void }) {
+  const { toast } = useToast();
+  const [token, setToken] = useState("");
+  const [chatId, setChatId] = useState(String(channel.config?.chat_id ?? ""));
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    if (!token.trim()) { toast("مقدار اعتبارنامه خالی است", "error"); return; }
+    setBusy(true);
+    try {
+      const payload: Record<string, string> = channel.key === "telegram_channel" ? { bot_token: token } : { credential: token };
+      if (chatId.trim()) payload.chat_id = chatId.trim();
+      await api.marketing.setChannelCredentials(channel.id, payload);
+      toast("اعتبارنامه ذخیره شد (رمزنگاری‌شده)", "success");
+      onSaved();
+    } catch (err) { toast(err instanceof ApiError ? err.detail : "ذخیره ناموفق بود", "error"); }
+    finally { setBusy(false); }
+  }
+  return (
+    <Modal open onClose={onClose} title={`اعتبارنامه — ${channel.name_fa || channel.name}`}
+      footer={<>
+        <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>انصراف</button>
+        <button type="button" className="btn-primary" onClick={save} disabled={busy}>{busy ? "در حال ذخیره…" : "ذخیره"}</button>
+      </>}>
+      <div className="space-y-3">
+        <p className="text-[11px] text-slate-500">این مقادیر فقط برای ارسال استفاده و به‌صورت رمزنگاری‌شده ذخیره می‌شوند؛ هرگز به مدل‌ها یا لاگ ارسال نمی‌شوند.</p>
+        <Field label={channel.key === "telegram_channel" ? "توکن ربات تلگرام" : "اعتبارنامه"} required>
+          <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="••••••••" />
+        </Field>
+        {channel.key === "telegram_channel" && (
+          <Field label="شناسه کانال (chat_id)">
+            <Input value={chatId} onChange={(e) => setChatId(e.target.value)} placeholder="@channel یا -100..." />
+          </Field>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+// -------------------------------------------------------------------- nurture
+function NurtureTab() {
+  const { toast } = useToast();
+  const { isSalesManager } = useAuth();
+  const seqs = useApi(() => api.marketing.listNurtures(), []);
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [goal, setGoal] = useState("engagement");
+  const [busy, setBusy] = useState(false);
+
+  async function create() {
+    if (!name.trim()) { toast("نام سکوئنس الزامی است", "error"); return; }
+    setBusy(true);
+    try { await api.marketing.createNurture({ name, goal }); toast("سکوئنس ساخته شد", "success"); setCreating(false); setName(""); seqs.reload(); }
+    catch (err) { toast(err instanceof ApiError ? err.detail : "ایجاد ناموفق بود", "error"); }
+    finally { setBusy(false); }
+  }
+
+  if (seqs.loading) return <CardSkeleton count={2} />;
+  if (seqs.error) return <ErrorState message={seqs.error} onRetry={seqs.reload} />;
+  const items = seqs.data ?? [];
+
+  return (
+    <SectionCard title="سکوئنس‌های پرورش سرنخ"
+      description="پیام‌ها زمان‌بندی‌شده و صادقانه‌اند؛ ارسال زنده همچنان در درگاه انسانی می‌ماند."
+      actions={isSalesManager ? <button type="button" className="btn-primary btn-sm" onClick={() => setCreating(true)}><Plus size={14} aria-hidden /> سکوئنس جدید</button> : undefined}>
+      {!items.length ? (
+        <EmptyState title="سکوئنسی تعریف نشده" icon={<Send size={38} strokeWidth={1.25} aria-hidden />} />
+      ) : (
+        <ul className="space-y-2">
+          {items.map((s: NurtureSequenceOut) => (
+            <li key={s.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-800">
+              <span className="font-bold text-slate-800 dark:text-slate-100">{s.name}</span>
+              <div className="flex items-center gap-2">
+                <Badge tone="indigo">{s.goal}</Badge>
+                <span className="num text-slate-400">{faNum(s.steps.length)} گام</span>
+                <StatusPill label={s.is_active ? "فعال" : "غیرفعال"} tone={s.is_active ? "green" : "slate"} />
+                <span className="num text-slate-500">ثبت‌نام: {faNum(s.enrollments)}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Modal open={creating} onClose={() => setCreating(false)} title="سکوئنس پرورش جدید"
+        footer={<>
+          <button type="button" className="btn-secondary" onClick={() => setCreating(false)} disabled={busy}>انصراف</button>
+          <button type="button" className="btn-primary" onClick={create} disabled={busy}>{busy ? "در حال ذخیره…" : "ایجاد"}</button>
+        </>}>
+        <div className="space-y-3">
+          <Field label="نام" required><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="هدف">
+            <select className="input" value={goal} onChange={(e) => setGoal(e.target.value)}>
+              <option value="engagement">تعامل</option>
+              <option value="education">آموزش</option>
+              <option value="reactivation">فعال‌سازی مجدد</option>
+              <option value="offer">پیشنهاد</option>
+            </select>
+          </Field>
+          <p className="text-[11px] text-slate-500">گام‌های پیش‌فرض (۰/۴/۱۰ روز) به‌صورت خودکار ساخته می‌شوند.</p>
+        </div>
+      </Modal>
+    </SectionCard>
+  );
+}
+
+function ChipsInput({ items, onChange }: { items: string[]; onChange: (v: string[]) => void }) {
+  const [draft, setDraft] = useState("");
+  function add() { const v = draft.trim(); if (v && !items.includes(v)) onChange([...items, v]); setDraft(""); }
+  return (
+    <div className="flex flex-wrap gap-1.5 rounded-lg border border-slate-300 bg-white p-2 dark:border-slate-700 dark:bg-slate-950">
+      {items.map((it) => (
+        <span key={it} className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2.5 py-1 text-[11px] text-primary-700 dark:bg-primary-900/40 dark:text-primary-300">
+          {it}
+          <button type="button" onClick={() => onChange(items.filter((x) => x !== it))} aria-label={`حذف ${it}`}><X size={12} aria-hidden /></button>
+        </span>
+      ))}
+      <input value={draft} onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
+        onBlur={add} placeholder="تایپ و Enter…" className="min-w-[8rem] flex-1 bg-transparent px-1 text-xs focus:outline-none" />
+    </div>
+  );
+}

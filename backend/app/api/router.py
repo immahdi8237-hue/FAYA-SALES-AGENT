@@ -10,6 +10,7 @@ from app.api import (
     campaigns,
     conversations,
     dashboard,
+    marketing,
     notifications,
     operations,
     opportunities,
@@ -25,6 +26,7 @@ api_router.include_router(opportunities.router)
 api_router.include_router(sources.router)
 api_router.include_router(conversations.router)
 api_router.include_router(campaigns.router)
+api_router.include_router(marketing.router)
 api_router.include_router(pipeline.router)
 api_router.include_router(admin.router)
 api_router.include_router(operations.router)

@@ -745,6 +745,135 @@ export interface NotificationPrefs {
   telegram: string;
 }
 
+// ---------------------------------------------------------------- marketing
+export interface MarketingChannelOut {
+  id: number;
+  key: string;
+  name: string;
+  name_fa: string;
+  integration_kind: string;
+  is_enabled: boolean;
+  status: string;
+  config: Record<string, unknown>;
+  verified_capabilities: Record<string, unknown>;
+  max_items_per_day: number;
+  has_credentials: boolean;
+  credential_hint: string;
+  last_publish_at: string | null;
+  last_error: string;
+}
+
+export interface MarketingCampaignOut {
+  id: number;
+  name: string;
+  objective: string;
+  status: string;
+  theme: string;
+  services: string[];
+  channels: string[];
+  audience: Record<string, unknown>;
+  cadence_days: number;
+  goal_pieces: number;
+  goal_leads: number;
+  budget: number | null;
+  currency: string;
+  auto_publish: boolean;
+  created_from: string;
+  tags: string[];
+  start_at: string | null;
+  end_at: string | null;
+  pieces_produced: number;
+}
+
+export interface MarketingCampaignIn {
+  name: string;
+  objective?: string;
+  status?: string;
+  theme?: string;
+  services?: string[];
+  channels?: string[];
+  audience?: Record<string, unknown>;
+  cadence_days?: number;
+  goal_pieces?: number;
+  goal_leads?: number;
+  budget?: number | null;
+  currency?: string;
+  auto_publish?: boolean;
+  start_at?: string | null;
+  end_at?: string | null;
+  tags?: string[];
+}
+
+export interface ContentPieceOut {
+  id: number;
+  campaign_id: number | null;
+  channel_key: string;
+  kind: string;
+  title: string;
+  body: string;
+  hashtags: string[];
+  cta: string;
+  angle: string;
+  status: string;
+  engine: string;
+  model: string;
+  validation: Record<string, unknown>;
+  scheduled_at: string | null;
+  published_at: string | null;
+  created_at: string | null;
+}
+
+export interface DistributionOut {
+  distribution_id: number;
+  status: string;
+  external_url: string;
+  error_detail: string;
+  content_status: string;
+}
+
+export interface NurtureSequenceOut {
+  id: number;
+  name: string;
+  goal: string;
+  channel_key: string;
+  steps: Array<Record<string, unknown>>;
+  is_active: boolean;
+  stop_on_reply: boolean;
+  enrollments: number;
+}
+
+export interface MarketingAnalytics {
+  campaigns_total: number;
+  campaigns_active: number;
+  funnel: Record<string, number>;
+  engagement: {
+    impressions: number;
+    clicks: number;
+    engagements: number;
+    leads: number;
+    mqls: number;
+    ctr_pct: number;
+  };
+  channels: Array<{ channel: string; pieces: number; published: number }>;
+  nurture: Record<string, number>;
+}
+
+export interface CampaignLeaderRow {
+  id: number;
+  name: string;
+  objective: string;
+  status: string;
+  published: number;
+  awaiting_approval: number;
+  leads: number;
+  mqls: number;
+  impressions: number;
+}
+
+export interface PublishAttemptIn {
+  // none — publish is by path id
+}
+
 // ==========================================================================
 //  Resource helpers
 // ==========================================================================
@@ -965,6 +1094,69 @@ export const api = {
         method: "PUT",
         body,
       }),
+  },
+
+  marketing: {
+    // channels
+    listChannels: () => request<MarketingChannelOut[]>("/marketing/channels"),
+    createChannel: (body: Record<string, unknown>) =>
+      request<MarketingChannelOut>("/marketing/channels", { method: "POST", body }),
+    updateChannel: (id: number, body: Record<string, unknown>) =>
+      request<MarketingChannelOut>(`/marketing/channels/${id}`, { method: "PATCH", body }),
+    setChannelCredentials: (id: number, credentials: Record<string, string>) =>
+      request<MarketingChannelOut>(`/marketing/channels/${id}/credentials`, {
+        method: "POST",
+        body: { credentials },
+      }),
+    verifyChannel: (id: number) =>
+      request<{ ok: boolean; channel: string; verified: boolean; detail: string }>(
+        `/marketing/channels/${id}/verify`,
+        { method: "POST" }
+      ),
+    deleteChannel: (id: number) => request<{ ok: boolean }>(`/marketing/channels/${id}`, { method: "DELETE" }),
+
+    // campaigns
+    listCampaigns: () => request<MarketingCampaignOut[]>("/marketing/campaigns"),
+    createCampaign: (body: MarketingCampaignIn) =>
+      request<MarketingCampaignOut>("/marketing/campaigns", { method: "POST", body }),
+    updateCampaign: (id: number, body: MarketingCampaignIn) =>
+      request<MarketingCampaignOut>(`/marketing/campaigns/${id}`, { method: "PATCH", body }),
+    generate: (id: number, body: { channel_keys?: string[]; count?: number }) =>
+      request<ContentPieceOut[]>(`/marketing/campaigns/${id}/generate`, { method: "POST", body }),
+
+    // content studio
+    listContent: (params: { campaign_id?: number; status?: string; channel?: string; page?: number; page_size?: number }) =>
+      request<ContentPieceOut[]>("/marketing/content", { query: params as Record<string, string | number> }),
+    createContent: (body: {
+      title: string; body: string; channel_key?: string; kind?: string; campaign_id?: number | null; hashtags?: string[]; cta?: string;
+    }) => request<ContentPieceOut>("/marketing/content", { method: "POST", body }),
+    approveContent: (id: number, body: { reason?: string; edited_content?: string | null } = {}) =>
+      request<ContentPieceOut>(`/marketing/content/${id}/approve`, { method: "POST", body }),
+    rejectContent: (id: number, reason = "") =>
+      request<ContentPieceOut>(`/marketing/content/${id}/reject`, { method: "POST", body: { reason } }),
+    scheduleContent: (id: number, scheduled_at: string, channel_key?: string | null) =>
+      request<ContentPieceOut>(`/marketing/content/${id}/schedule`, {
+        method: "POST",
+        body: { scheduled_at, channel_key: channel_key ?? null },
+      }),
+    publishContent: (id: number) =>
+      request<DistributionOut>(`/marketing/content/${id}/publish`, { method: "POST" }),
+
+    // nurture
+    listNurtures: () => request<NurtureSequenceOut[]>("/marketing/nurtures"),
+    createNurture: (body: Record<string, unknown>) =>
+      request<NurtureSequenceOut>("/marketing/nurtures", { method: "POST", body }),
+    enroll: (body: { sequence_id: number; customer_id?: number | null; opportunity_id?: number | null }) =>
+      request<{ id: number; status: string; current_step: number; next_due_at: string | null }>(
+        "/marketing/nurtures/enroll",
+        { method: "POST", body }
+      ),
+
+    // metrics + analytics
+    recordMetric: (body: Record<string, unknown>) => request<{ id: number }>("/marketing/metrics", { method: "POST", body }),
+    analytics: () => request<MarketingAnalytics>("/marketing/analytics"),
+    analyticsCampaigns: () => request<CampaignLeaderRow[]>("/marketing/analytics/campaigns"),
+    run: () => request<{ started: boolean; message: string }>("/marketing/run", { method: "POST" }),
   },
 
   operations: {

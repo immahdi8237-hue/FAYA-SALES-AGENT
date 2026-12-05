@@ -11,12 +11,17 @@ connect_args = {"check_same_thread": False} if settings.database_url.startswith(
 engine = create_engine(settings.database_url, connect_args=connect_args, pool_pre_ping=True)
 
 if settings.database_url.startswith("sqlite"):
+    _is_test_env = settings.environment == "test"
 
     @event.listens_for(engine, "connect")
     def _set_sqlite_pragma(dbapi_connection, connection_record):  # pragma: no cover
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA journal_mode=WAL")
+        # Throwaway test DBs don't need fsync-per-DDL; keeps the suite hermetic and fast.
+        # Production/dev durability is unchanged.
+        if _is_test_env:
+            cursor.execute("PRAGMA synchronous=OFF")
         cursor.close()
 
 

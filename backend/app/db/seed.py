@@ -14,6 +14,7 @@ from app.db.models import (
     CompanyProfile,
     DEFAULT_SCORING_WEIGHTS,
     Keyword,
+    MarketingChannel,
     PipelineStage,
     SearchProfile,
     Service,
@@ -160,6 +161,29 @@ DEFAULT_SOURCES = [
          compliance_notes="TEST-ONLY: برای اعتبارسنجی چارچوب کانکتور و تست‌های پذیرش داخلی. داده واقعی تولید نمی‌کند."),
 ]
 
+DEFAULT_MARKETING_CHANNELS = [
+    dict(key="telegram_channel", name="Telegram Channel", name_fa="کانال تلگرام فایاتک",
+         integration_kind="official_api", is_enabled=False, status="implemented",
+         config=dict(channel="@fayatech"), max_items_per_day=3,
+         verified_capabilities={}),
+    dict(key="email_list", name="Email Newsletter", name_fa="خبرنامه ایمیلی",
+         integration_kind="smtp", is_enabled=False, status="implemented",
+         config=dict(audience="لیست خبرنامه فایاتک"), max_items_per_day=2, verified_capabilities={}),
+    dict(key="website_blog", name="Website Blog", name_fa="وبلاگ سایت فایاتک",
+         integration_kind="cms", is_enabled=False, status="implemented",
+         config=dict(base_url="https://fayatech.com"), max_items_per_day=2, verified_capabilities={}),
+    dict(key="linkedin_page", name="LinkedIn Company Page", name_fa="صفحه لینکدین فایاتک",
+         integration_kind="manual", is_enabled=False, status="implemented",
+         config=dict(), max_items_per_day=2, verified_capabilities={}),
+    dict(key="instagram", name="Instagram", name_fa="اینستاگرام فایاتک",
+         integration_kind="manual", is_enabled=False, status="implemented",
+         config=dict(), max_items_per_day=2, verified_capabilities={}),
+    dict(key="test", name="Test channel (TEST ONLY)", name_fa="کانال تست (فقط تست)",
+         integration_kind="test_only", is_enabled=True, status="operational",
+         config=dict(), max_items_per_day=100,
+         verified_capabilities={"publish": {"tested_at": "seed", "evidence": "synthetic test channel always confirms"}}),
+]
+
 PIPELINE_STAGES = [
     ("newly_discovered", "تازه کشف‌شده", 1),
     ("under_analysis", "در حال بررسی", 2),
@@ -256,5 +280,11 @@ def seed(db: Session) -> None:
         db.add(AIProvider(name="gemini", kind="gemini", base_url="https://generativelanguage.googleapis.com"))
         db.add(AIProvider(name="qwen", kind="openai_compatible", base_url="https://dashscope-intl.aliyuncs.com/compatible-mode/v1"))
         db.add(AIProvider(name="minimax", kind="openai_compatible", base_url="https://api.minimax.chat/v1"))
+
+    # owned marketing channels (disabled by default; test channel pre-verified for the publish gate)
+    existing_channel_keys = set(db.scalars(select(MarketingChannel.key)).all())
+    for spec in DEFAULT_MARKETING_CHANNELS:
+        if spec["key"] not in existing_channel_keys:
+            db.add(MarketingChannel(**spec))
 
     db.commit()
