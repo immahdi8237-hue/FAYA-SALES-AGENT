@@ -897,6 +897,83 @@ export interface MetricImportResult {
   sample: Record<string, string | number>[];
 }
 
+export interface PostingWindow {
+  channel_key: string;
+  weekday: number;
+  weekday_fa: string;
+  hour: number;
+  hour_label: string;
+  pieces: number;
+  engagements: number;
+  leads: number;
+  impressions: number;
+  weight: number;
+}
+
+export interface TimingInsights {
+  has_data: boolean;
+  timezone: string;
+  min_pieces: number;
+  windows: PostingWindow[];
+  channels: { channel_key: string; best: PostingWindow }[];
+  note: string;
+}
+
+export interface ContentIdeaRow {
+  id: number;
+  title: string;
+  summary: string;
+  source: string;
+  source_ref: string;
+  category: string;
+  channel_key: string;
+  campaign_id: number | null;
+  status: string;
+  priority: number;
+  tags: string[];
+  created_at: string | null;
+}
+
+export interface IdeaList {
+  counts: { new: number; queued: number; used: number; dismissed: number; total: number };
+  ideas: ContentIdeaRow[];
+}
+
+export interface IdeaScanResult {
+  created: { opportunity: number; keyword: number };
+  skipped_existing: { opportunity: number; keyword: number };
+  since_days: number;
+}
+
+export interface DigestStats {
+  window_days: number;
+  produced: number;
+  published: number;
+  awaiting_approval: number;
+  impressions: number;
+  clicks: number;
+  engagements: number;
+  leads: number;
+  mqls: number;
+  upcoming_slots: number;
+  new_ideas: number;
+  top_angle: string | null;
+  best_window: PostingWindow | null;
+  generated_at: string;
+}
+
+export interface DigestPreview {
+  title: string;
+  body: string;
+  stats: DigestStats;
+}
+
+export interface DigestSendResult extends DigestPreview {
+  sent: number;
+  roles: string[];
+  preview: string;
+}
+
 export interface NurtureSequenceOut {
   id: number;
   name: string;
@@ -1245,6 +1322,29 @@ export const api = {
     reportsSummary: () => request<ReportsSummary>("/marketing/reports/summary"),
     importMetrics: (body: { csv: string; dry_run?: boolean; source?: string }) =>
       request<MetricImportResult>("/marketing/metrics/import", { method: "POST", body }),
+
+    // best-time-to-post (from real publish history + imported metrics)
+    timing: (params: { campaign_id?: number; min_pieces?: number } = {}) =>
+      request<TimingInsights>("/marketing/analytics/timing", { query: params as Record<string, string | number> }),
+
+    // content idea backlog
+    ideas: (params: { status?: string; source?: string; campaign_id?: number; limit?: number } = {}) =>
+      request<IdeaList>("/marketing/ideas", { query: params as Record<string, string | number> }),
+    scanIdeas: (body: { campaign_id?: number; max_opportunities?: number; max_keywords?: number } = {}) =>
+      request<IdeaScanResult>("/marketing/ideas/scan", { method: "POST", body }),
+    createIdea: (body: {
+      title: string; summary?: string; channel_key?: string; category?: string;
+      campaign_id?: number | null; priority?: number;
+    }) => request<ContentIdeaRow>("/marketing/ideas", { method: "POST", body }),
+    setIdeaStatus: (id: number, status: string) =>
+      request<ContentIdeaRow>(`/marketing/ideas/${id}/status`, { method: "POST", body: { status } }),
+    produceIdea: (id: number, body: { campaign_id: number; channel_key: string }) =>
+      request<ContentPieceOut>(`/marketing/ideas/${id}/produce`, { method: "POST", body }),
+
+    // weekly digest
+    digestPreview: (days = 7) => request<DigestPreview>("/marketing/digest/preview", { query: { days } }),
+    sendDigest: (days = 7) =>
+      request<DigestSendResult>("/marketing/digest/send", { query: { days }, method: "POST" }),
 
     run: () => request<{ started: boolean; message: string }>("/marketing/run", { method: "POST" }),
   },

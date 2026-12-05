@@ -82,6 +82,7 @@ def _recommendations(campaign, funnel, eng, angles, cal) -> list[dict]:
 def campaign_report(db: Session, campaign_id: int) -> dict | None:
     from app.services.marketing_analytics import campaign_funnel, engagement
     from app.services.marketing_learning import angle_ranking
+    from app.services.marketing_timing import timing_insights
 
     campaign = db.get(Campaign, campaign_id)
     if not campaign:
@@ -90,6 +91,12 @@ def campaign_report(db: Session, campaign_id: int) -> dict | None:
     eng = engagement(db, campaign_id)
     angles = angle_ranking(db, campaign_id)
     cal = calendar_load(db, campaign_id)
+    timing = timing_insights(db, campaign_id=campaign_id)
+    recs = _recommendations(campaign, funnel, eng, angles, cal)
+    if timing.get("windows"):
+        w = timing["windows"][0]
+        recs.append({"level": "info", "text":
+                     f"بر پایهٔ انتشارهای واقعی، {w['weekday_fa']} حدود ساعت {w['hour_label']} تعامل بیشتری داشته است."})
     return {
         "campaign": {
             "id": campaign.id, "name": campaign.name, "objective": campaign.objective,
@@ -102,6 +109,8 @@ def campaign_report(db: Session, campaign_id: int) -> dict | None:
         "angles": angles,
         "channels": channel_breakdown_campaign(db, campaign_id),
         "calendar": cal,
+        "timing": {"has_data": timing["has_data"], "windows": timing["windows"][:5],
+                   "note": timing["note"]},
         "progress": {
             "pieces_produced": funnel["pieces_total"],
             "goal_pieces": campaign.goal_pieces or 0,
@@ -109,7 +118,7 @@ def campaign_report(db: Session, campaign_id: int) -> dict | None:
             "leads": eng["leads"],
             "goal_leads": campaign.goal_leads or 0,
         },
-        "recommendations": _recommendations(campaign, funnel, eng, angles, cal),
+        "recommendations": recs,
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }
 

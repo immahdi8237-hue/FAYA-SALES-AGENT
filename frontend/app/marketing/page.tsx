@@ -6,6 +6,9 @@ import {
   CalendarDays,
   CalendarPlus,
   Check,
+  Clock,
+  Lightbulb,
+  Mail,
   Megaphone,
   Pencil,
   Play,
@@ -36,13 +39,17 @@ import {
   type CalendarSlotRow,
   type CalendarView,
   type CampaignReport,
+  type ContentIdeaRow,
   type ContentPieceOut,
+  type DigestPreview,
+  type IdeaList,
   type MarketingCampaignIn,
   type MarketingCampaignOut,
   type MarketingChannelOut,
   type MetricImportResult,
   type NurtureSequenceOut,
   type ReportsSummary,
+  type TimingInsights,
 } from "@/lib/api";
 import { faNum } from "@/lib/format";
 
@@ -51,10 +58,29 @@ const TABS = [
   { key: "campaigns", label: "کمپین‌ها" },
   { key: "content", label: "استودیو محتوا" },
   { key: "calendar", label: "تقویم محتوایی" },
+  { key: "ideas", label: "ایده‌های محتوا" },
   { key: "reports", label: "گزارش عملکرد" },
   { key: "channels", label: "کانال‌ها" },
   { key: "nurture", label: "پرورش سرنخ" },
 ] as const;
+
+const IDEA_SOURCE_LABEL: Record<string, string> = {
+  manual: "دستی",
+  opportunity: "فرصت",
+  keyword: "کلیدواژه",
+};
+const IDEA_STATUS_LABEL: Record<string, string> = {
+  new: "جدید",
+  queued: "در صف",
+  used: "تبدیل‌شده",
+  dismissed: "ردشده",
+};
+const IDEA_STATUS_TONE: Record<string, "slate" | "amber" | "sky" | "green" | "red" | "violet"> = {
+  new: "sky",
+  queued: "amber",
+  used: "green",
+  dismissed: "red",
+};
 
 const CONTENT_STATUS_LABEL: Record<string, string> = {
   draft: "پیش‌نویس",
@@ -128,6 +154,7 @@ export default function MarketingPage() {
       {tab === "campaigns" && <CampaignsTab />}
       {tab === "content" && <ContentTab />}
       {tab === "calendar" && <CalendarTab />}
+      {tab === "ideas" && <IdeasTab />}
       {tab === "reports" && <ReportsTab />}
       {tab === "channels" && <ChannelsTab />}
       {tab === "nurture" && <NurtureTab />}
@@ -1240,6 +1267,9 @@ function ReportsTab() {
           <MetricsImportBox onDone={() => { summary.reload(); report.reload(); }} />
         </SectionCard>
       )}
+
+      <TimingPanel />
+      <DigestPanel />
     </div>
   );
 }
@@ -1259,5 +1289,317 @@ function ChipsInput({ items, onChange }: { items: string[]; onChange: (v: string
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
         onBlur={add} placeholder="تایپ و Enter…" className="min-w-[8rem] flex-1 bg-transparent px-1 text-xs focus:outline-none" />
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ ideas backlog
+function IdeasTab() {
+  const { toast } = useToast();
+  const { isSalesManager, isAdmin } = useAuth();
+  const canWrite = isSalesManager || isAdmin;
+  const campaigns = useApi(() => api.marketing.listCampaigns(), []);
+  const [status, setStatus] = useState("");
+  const ideas = useApi(() => api.marketing.ideas({ status, limit: 150 }), [status]);
+  const [creating, setCreating] = useState(false);
+  const [produce, setProduce] = useState<ContentIdeaRow | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function scan() {
+    setBusy(true);
+    try {
+      const r = await api.marketing.scanIdeas();
+      toast(`${faNum(r.created.opportunity)} ایده از فرصت، ${faNum(r.created.keyword)} از کلیدواژه افزوده شد`, "success");
+      ideas.reload();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "اسکن ناموفق بود", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function dismiss(i: ContentIdeaRow) {
+    try {
+      await api.marketing.setIdeaStatus(i.id, "dismissed");
+      toast("ایده رد شد", "success");
+      ideas.reload();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "عملیات ناموفق بود", "error");
+    }
+  }
+
+  if (ideas.loading) return <CardSkeleton count={3} />;
+  if (ideas.error) return <ErrorState message={ideas.error} onRetry={ideas.reload} />;
+  const data: IdeaList = ideas.data ?? { counts: { new: 0, queued: 0, used: 0, dismissed: 0, total: 0 }, ideas: [] };
+  const list = data.ideas;
+
+  return (
+    <div className="space-y-5">
+      <SectionCard
+        title="بک‌لاگ ایده‌های محتوا"
+        description="ایده‌ها از سیگنال‌های واقعی (فرصت‌های تازه و کلیدواژه‌های فعال) برداشت می‌شوند. تبدیل ایده به محتوا همان درگاه کیفیت و تأیید انسانی را می‌گذراند؛ اینجا هیچ محتوایی منتشر نمی‌شود."
+        actions={canWrite ? (
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-secondary btn-sm" onClick={scan} disabled={busy}>
+              <RefreshCw size={13} aria-hidden /> {busy ? "در حال اسکن…" : "اسکن منابع"}
+            </button>
+            <button type="button" className="btn-primary btn-sm" onClick={() => setCreating(true)}>
+              <Plus size={13} aria-hidden /> ایده دستی
+            </button>
+          </div>
+        ) : undefined}
+      >
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <select className="input h-9 w-auto text-xs" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">همه وضعیت‌ها</option>
+            <option value="new">جدید</option>
+            <option value="queued">در صف</option>
+            <option value="used">تبدیل‌شده</option>
+            <option value="dismissed">ردشده</option>
+          </select>
+          <CountChip label="جدید" n={data.counts.new} tone="violet" />
+          <CountChip label="در صف" n={data.counts.queued} tone="amber" />
+          <CountChip label="تبدیل‌شده" n={data.counts.used} tone="green" />
+        </div>
+
+        {!list.length ? (
+          <EmptyState
+            title="ایده‌ای ثبت نشده"
+            description="با «اسکن منابع» ایده‌ها را از فرصت‌ها و کلیدواژه‌ها برداشت کنید یا یک ایده دستی بیفزایید."
+            icon={<Lightbulb size={38} strokeWidth={1.25} aria-hidden />}
+          />
+        ) : (
+          <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {list.map((i) => (
+              <li key={i.id} className="rounded-xl border border-slate-200 p-3 text-xs dark:border-slate-800">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="font-bold text-slate-800 dark:text-slate-100">{i.title}</h3>
+                  <StatusPill label={IDEA_STATUS_LABEL[i.status] ?? i.status} tone={IDEA_STATUS_TONE[i.status] ?? "slate"} />
+                </div>
+                {i.summary && <p className="mt-1 line-clamp-2 text-[11px] text-slate-500">{i.summary}</p>}
+                <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+                  <Badge tone="indigo">منبع: {IDEA_SOURCE_LABEL[i.source] ?? i.source}</Badge>
+                  {i.category && <Badge tone="slate">{i.category}</Badge>}
+                  {i.priority > 0 && <span className="num text-slate-400">اولویت {faNum(i.priority)}</span>}
+                </div>
+                {canWrite && (i.status === "new" || i.status === "queued") && (
+                  <div className="mt-2 flex justify-end gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => setProduce(i)}>
+                      <Lightbulb size={13} aria-hidden /> تبدیل به پیش‌نویس
+                    </button>
+                    <button type="button" className="btn-secondary btn-sm text-rose-600 dark:text-rose-400" onClick={() => dismiss(i)}>
+                      <X size={13} aria-hidden /> رد
+                    </button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </SectionCard>
+
+      {creating && (
+        <IdeaFormModal
+          campaigns={campaigns.data ?? []}
+          onClose={() => setCreating(false)}
+          onSaved={() => { setCreating(false); ideas.reload(); }}
+        />
+      )}
+      {produce && (
+        <IdeaProduceModal
+          idea={produce}
+          campaigns={campaigns.data ?? []}
+          onClose={() => setProduce(null)}
+          onDone={() => { setProduce(null); ideas.reload(); }}
+        />
+      )}
+    </div>
+  );
+}
+
+function IdeaFormModal({
+  campaigns, onClose, onSaved,
+}: { campaigns: MarketingCampaignOut[]; onClose: () => void; onSaved: () => void }) {
+  const { toast } = useToast();
+  const [title, setTitle] = useState("");
+  const [summary, setSummary] = useState("");
+  const [category, setCategory] = useState("");
+  const [channelKey, setChannelKey] = useState("test");
+  const [campaignId, setCampaignId] = useState<number | "">(campaigns[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    if (!title.trim()) { toast("عنوان ایده الزامی است", "error"); return; }
+    setBusy(true);
+    try {
+      await api.marketing.createIdea({
+        title, summary, category, channel_key: channelKey,
+        campaign_id: campaignId === "" ? null : campaignId,
+      });
+      toast("ایده افزوده شد", "success");
+      onSaved();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "ایجاد ایده ناموفق بود", "error");
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <Modal open onClose={onClose} title="ایدهٔ محتوایی جدید"
+      footer={<>
+        <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>انصراف</button>
+        <button type="button" className="btn-primary" onClick={save} disabled={busy}>{busy ? "در حال ذخیره…" : "افزودن"}</button>
+      </>}>
+      <div className="space-y-3">
+        <Field label="عنوان ایده" required>
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} />
+        </Field>
+        <Field label="خلاصه / زاویه">
+          <textarea className="input min-h-[5rem] font-body" dir="rtl" value={summary} onChange={(e) => setSummary(e.target.value)} />
+        </Field>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <Field label="دسته">
+            <Input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="مثلاً نرم‌افزار" />
+          </Field>
+          <Field label="کانال پیشنهادی">
+            <select className="input" value={channelKey} onChange={(e) => setChannelKey(e.target.value)}>
+              {Object.keys(CHANNEL_LABEL).map((k) => <option key={k} value={k}>{CHANNEL_LABEL[k]}</option>)}
+            </select>
+          </Field>
+          <Field label="کمپین (اختیاری)">
+            <select className="input" value={campaignId} onChange={(e) => setCampaignId(e.target.value ? Number(e.target.value) : "")}>
+              <option value="">بدون کمپین</option>
+              {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </Field>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function IdeaProduceModal({
+  idea, campaigns, onClose, onDone,
+}: { idea: ContentIdeaRow; campaigns: MarketingCampaignOut[]; onClose: () => void; onDone: () => void }) {
+  const { toast } = useToast();
+  const [campaignId, setCampaignId] = useState<number>(idea.campaign_id ?? campaigns[0]?.id ?? 0);
+  const [channelKey, setChannelKey] = useState<string>(idea.channel_key || "test");
+  const [busy, setBusy] = useState(false);
+
+  async function produce() {
+    if (!campaignId) { toast("یک کمپین انتخاب کنید", "error"); return; }
+    setBusy(true);
+    try {
+      await api.marketing.produceIdea(idea.id, { campaign_id: campaignId, channel_key: channelKey });
+      toast("پیش‌نویس از ایده ساخته شد و در صف تأیید انسانی قرار گرفت", "success");
+      onDone();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "تولید ناموفق بود", "error");
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <Modal open onClose={onClose} title={`تبدیل ایده به محتوا — ${idea.title}`}
+      footer={<>
+        <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>انصراف</button>
+        <button type="button" className="btn-primary" onClick={produce} disabled={busy}>{busy ? "در حال تولید…" : "ساخت پیش‌نویس"}</button>
+      </>}>
+      <div className="space-y-3">
+        <p className="text-[11px] text-slate-500">
+          این ایده به‌عنوان موضوع محوری به موتور محلی داده می‌شود؛ خروجی از همان درگاه کیفیت عبور کرده و در «در انتظار تأیید» می‌ماند. منتشر نخواهد شد مگر انسان تأیید کند.
+        </p>
+        <Field label="کمپین" required>
+          <select className="input" value={campaignId} onChange={(e) => setCampaignId(Number(e.target.value))}>
+            {!campaigns.length && <option value={0}>کمپینی نیست</option>}
+            {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </Field>
+        <Field label="کانال انتشار" required>
+          <select className="input" value={channelKey} onChange={(e) => setChannelKey(e.target.value)}>
+            {Object.keys(CHANNEL_LABEL).map((k) => <option key={k} value={k}>{CHANNEL_LABEL[k]}</option>)}
+          </select>
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------- best time to post
+function TimingPanel() {
+  const timing = useApi(() => api.marketing.timing(), []);
+  if (timing.loading) return <CardSkeleton count={1} />;
+  if (timing.error) return <ErrorState message={timing.error} onRetry={timing.reload} />;
+  const data: TimingInsights = timing.data ?? { has_data: false, timezone: "", min_pieces: 1, windows: [], channels: [], note: "" };
+
+  return (
+    <SectionCard
+      title="بهترین زمان انتشار"
+      description="پنجره‌ها فقط از انتشارهای واقعی که برایشان متریک ثبت شده استخراج می‌شوند؛ با دادهٔ ناکافی، پیشنهادی ساخته نمی‌شود."
+    >
+      {!data.has_data ? (
+        <p className="text-[11px] text-slate-500">{data.note || "داده‌ای برای پیشنهاد زمان انتشار موجود نیست."}</p>
+      ) : (
+        <>
+          <p className="num mb-2 text-[11px] text-slate-400">منطقه زمانی محاسبه: {data.timezone}</p>
+          <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
+            {data.windows.map((w, i) => (
+              <li key={`${w.channel_key}-${w.weekday}-${w.hour}-${i}`} className="rounded-lg border border-slate-200 px-3 py-2 text-[11px] dark:border-slate-800">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-700 dark:text-slate-200">{CHANNEL_LABEL[w.channel_key] ?? w.channel_key}</span>
+                  <Badge tone={i === 0 ? "green" : "slate"}>#{faNum(i + 1)}</Badge>
+                </div>
+                <div className="mt-1 flex items-center gap-1 text-slate-600 dark:text-slate-300">
+                  <Clock size={12} aria-hidden />
+                  <span>{w.weekday_fa} — {w.hour_label}</span>
+                </div>
+                <div className="num mt-1 flex flex-wrap gap-2 text-[10px] text-slate-400">
+                  <span>تعامل {faNum(w.engagements)}</span>
+                  <span>سرنخ {faNum(w.leads)}</span>
+                  <span>نمونه {faNum(w.pieces)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </SectionCard>
+  );
+}
+
+// ------------------------------------------------------------------- weekly digest
+function DigestPanel() {
+  const { toast } = useToast();
+  const { isSalesManager, isAdmin } = useAuth();
+  const canWrite = isSalesManager || isAdmin;
+  const digest = useApi(() => api.marketing.digestPreview(), []);
+  const [busy, setBusy] = useState(false);
+
+  async function send() {
+    setBusy(true);
+    try {
+      const r = await api.marketing.sendDigest();
+      toast(`خلاصهٔ هفتگی برای ${faNum(r.sent)} نفر ارسال شد`, "success");
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "ارسال ناموفق بود", "error");
+    } finally { setBusy(false); }
+  }
+
+  if (digest.loading) return <CardSkeleton count={1} />;
+  if (digest.error) return <ErrorState message={digest.error} onRetry={digest.reload} />;
+  const data: DigestPreview = digest.data ?? { title: "", body: "", stats: {} as DigestPreview["stats"] };
+
+  return (
+    <SectionCard
+      title="خلاصهٔ هفتگی بازاریابی"
+      description="هر شنبه ۹:۰۰ (زمان تهران) به‌صورت خودکار برای مدیر فروش و مدیران ارسال می‌شود. فقط شمارندهای واقعی؛ پیش‌نمایش زیر را می‌توانید همین حالا دستی بفرستید."
+      actions={canWrite ? (
+        <button type="button" className="btn-primary btn-sm" onClick={send} disabled={busy}>
+          <Mail size={13} aria-hidden /> {busy ? "در حال ارسال…" : "ارسال خلاصه"}
+        </button>
+      ) : undefined}
+    >
+      <h4 className="text-xs font-bold text-slate-700 dark:text-slate-200">{data.title}</h4>
+      <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-[11px] leading-6 text-slate-600 dark:bg-slate-900 dark:text-slate-300" dir="rtl">
+        {data.body}
+      </pre>
+    </SectionCard>
   );
 }

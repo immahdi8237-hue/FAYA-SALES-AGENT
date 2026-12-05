@@ -858,6 +858,32 @@ class CalendarSlot(TimestampMixin, Base):
     )
 
 
+class ContentIdea(TimestampMixin, Base):
+    """A content topic harvested from real demand signals (fresh opportunities, active keywords) or
+    entered by a human. Ideas are a *backlog* only: producing a piece from an idea runs it through the
+    same local engine + quality gate + human-approval gate as any other draft, so an idea can never
+    publish itself or smuggle in an unverified claim. Deduplicated on (source, source_ref)."""
+
+    __tablename__ = "marketing_content_ideas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(512))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(32), default="manual", index=True)  # manual|opportunity|keyword
+    source_ref: Mapped[str] = mapped_column(String(128), default="", index=True)    # opportunity id / keyword text
+    category: Mapped[str] = mapped_column(String(128), default="")
+    channel_key: Mapped[str] = mapped_column(String(64), default="")
+    campaign_id: Mapped[int | None] = mapped_column(ForeignKey("marketing_campaigns.id", ondelete="SET NULL"), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="new", index=True)      # new|queued|used|dismissed
+    priority: Mapped[int] = mapped_column(Integer, default=0)
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+
+    __table_args__ = (
+        UniqueConstraint("source", "source_ref", name="uq_content_idea_source_ref"),
+        Index("ix_content_idea_status_source", "status", "source"),
+    )
+
+
 # Scoring weights stored in AppSetting under key "scoring_weights" with defaults from spec §11.
 DEFAULT_SCORING_WEIGHTS = {
     "service_compatibility": 25,

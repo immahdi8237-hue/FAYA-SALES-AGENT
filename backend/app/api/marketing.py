@@ -18,6 +18,7 @@ from app.core.security import decrypt_json, encrypt_json
 from app.db.models import (
     CalendarSlot,
     Campaign,
+    ContentIdea,
     ContentPiece,
     MarketingChannel,
     MarketingMetric,
@@ -589,6 +590,134 @@ def metrics_import(body: MetricImportIn, db: DbSession, user: CurrentUser):
         audit(db, user, "metrics_imported", "marketing", None,
               {"accepted": summary["accepted"], "rejected": summary["rejected"]})
     return summary
+
+
+# --------------------------------------------------------------------------- best-time-to-post (real publish history)
+@router.get("/analytics/timing")
+def analytics_timing(db: DbSession, user: CurrentUser, campaign_id: int | None = None,
+                     min_pieces: int = 1):
+    """Ranked posting windows backed only by real, measured publishes (empty until data exists)."""
+    from app.services.marketing_timing import timing_insights
+    return timing_insights(db, campaign_id=campaign_id, min_pieces=max(1, min(min_pieces, 20)))
+
+
+# --------------------------------------------------------------------------- content idea backlog
+def _idea_out(i: ContentIdea) -> dict:
+    return {
+        "id": i.id, "title": i.title, "summary": i.summary, "source": i.source,
+        "source_ref": i.source_ref, "category": i.category, "channel_key": i.channel_key,
+        "campaign_id": i.campaign_id, "status": i.status, "priority": i.priority,
+        "tags": i.tags or [], "created_at": i.created_at.isoformat() if i.created_at else None,
+    }
+
+
+@router.get("/ideas")
+def list_ideas(db: DbSession, user: CurrentUser, status: str = "", source: str = "",
+               campaign_id: int | None = None, limit: int = 100):
+    from app.services.marketing_ideas import idea_counts, list_ideas as _list
+    rows = _list(db, status=status, source=source, campaign_id=campaign_id, limit=limit)
+    return {"counts": idea_counts(db), "ideas": [_idea_out(i) for i in rows]}
+
+
+class IdeaScanIn(BaseModel):
+    campaign_id: int | None = None
+    max_opportunities: int = 15
+    max_keywords: int = 12
+
+
+@router.post("/ideas/scan")
+def scan_ideas(body: IdeaScanIn, db: DbSession, user: CurrentUser):
+    """Harvest new ideas from fresh opportunities + active keywords (idempotent dedup)."""
+    _can_write(user)
+    from app.services.marketing_ideas import generate_from_sources
+    result = generate_from_sources(
+        db, campaign_id=body.campaign_id,
+        max_opportunities=max(1, min(body.max_opportunities, 50)),
+        max_keywords=max(1, min(body.max_keywords, 40)))
+    audit(db, user, "content_ideas_scanned", "marketing", None, {"created": result["created"]})
+    return result
+
+
+class IdeaCreate(BaseModel):
+    title: str
+    summary: str = ""
+    channel_key: str = ""
+    category: str = ""
+    campaign_id: int | None = None
+    priority: int = 0
+
+
+@router.post("/ideas", status_code=201)
+def create_idea(body: IdeaCreate, db: DbSession, user: CurrentUser):
+    _can_write(user)
+    from app.services.marketing_ideas import add_manual
+    idea = add_manual(db, body.title, summary=body.summary, channel_key=body.channel_key,
+                      category=body.category, campaign_id=body.campaign_id, priority=body.priority)
+    audit(db, user, "content_idea_added", "content_idea", idea.id)
+    return _idea_out(idea)
+
+
+class IdeaStatusIn(BaseModel):
+    status: str
+
+
+@router.post("/ideas/{idea_id}/status")
+def update_idea_status(idea_id: int, body: IdeaStatusIn, db: DbSession, user: CurrentUser):
+    _can_write(user)
+    from app.services.marketing_ideas import set_status
+    idea = db.get(ContentIdea, idea_id)
+    if not idea:
+        raise HTTPException(404, "ایده یافت نشد")
+    if body.status not in ("new", "queued", "dismissed"):
+        raise HTTPException(400, "وضعیت نامعتبر است")
+    try:
+        idea = set_status(db, idea, body.status, user=user)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    audit(db, user, f"content_idea_{body.status}", "content_idea", idea.id)
+    return _idea_out(idea)
+
+
+class IdeaProduceIn(BaseModel):
+    campaign_id: int
+    channel_key: str
+
+
+@router.post("/ideas/{idea_id}/produce")
+def produce_from_idea(idea_id: int, body: IdeaProduceIn, db: DbSession, user: CurrentUser):
+    """Draft a gate-compliant piece from an idea (enters the approval queue; never auto-published)."""
+    _can_write(user)
+    from app.services.marketing_ideas import produce_from_idea as _produce
+    idea = db.get(ContentIdea, idea_id)
+    if not idea:
+        raise HTTPException(404, "ایده یافت نشد")
+    if idea.status == "used":
+        raise HTTPException(409, "این ایده قبلاً به محتوا تبدیل شده است")
+    campaign = db.get(Campaign, body.campaign_id)
+    if not campaign:
+        raise HTTPException(404, "کمپین یافت نشد")
+    try:
+        piece = _produce(db, idea, campaign, body.channel_key, user=user)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    audit(db, user, "content_idea_produced", "content", piece.id, {"idea_id": idea.id})
+    return _content_out(piece)
+
+
+# --------------------------------------------------------------------------- weekly digest
+@router.get("/digest/preview")
+def digest_preview(db: DbSession, user: CurrentUser, days: int = 7):
+    from app.services.marketing_digest import compose_weekly_digest
+    return compose_weekly_digest(db, days=max(1, min(days, 30)))
+
+
+@router.post("/digest/send")
+def digest_send(db: DbSession, user: CurrentUser, days: int = 7):
+    _can_write(user)
+    from app.services.marketing_digest import send_weekly_digest
+    result = send_weekly_digest(db, days=max(1, min(days, 30)))
+    audit(db, user, "weekly_digest_sent", "marketing", None, {"sent": result["sent"]})
+    return result
 
 
 # --------------------------------------------------------------------------- editorial calendar

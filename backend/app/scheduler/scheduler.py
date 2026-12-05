@@ -78,6 +78,19 @@ async def _followup_job() -> None:
         db.close()
 
 
+def _weekly_digest_job() -> None:
+    """Send the honest weekly marketing recap to the sales-manager and admin roles."""
+    from app.services.marketing_digest import send_weekly_digest
+
+    db = SessionLocal()
+    try:
+        send_weekly_digest(db)
+    except Exception:
+        log.exception("weekly marketing digest failed")
+    finally:
+        db.close()
+
+
 async def _health_check_job() -> None:
     """Detect expired sessions / unhealthy connectors and notify admins."""
     from app.services.notifications import notify_role
@@ -143,6 +156,9 @@ def start_scheduler() -> AsyncIOScheduler | None:
                        replace_existing=True, name="بررسی پیگیری‌ها")
     _scheduler.add_job(_health_check_job, IntervalTrigger(minutes=30), id="health_check",
                        replace_existing=True, name="بررسی سلامت کانکتورها")
+    # weekly marketing digest — Saturday 09:00 (operating time zone Asia/Tehran)
+    _scheduler.add_job(_weekly_digest_job, CronTrigger(day_of_week="sat", hour=9, minute=0),
+                       id="weekly_marketing_digest", replace_existing=True, name="خلاصهٔ هفتگی بازاریابی")
 
     _scheduler.start()
     log.info("scheduler started with %d jobs", len(_scheduler.get_jobs()))
