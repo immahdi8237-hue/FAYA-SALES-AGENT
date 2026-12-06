@@ -415,3 +415,29 @@ export const OUTCOME_LABELS: Record<string, string> = {
   already_collected: "قبلاً ثبت شده است",
   skipped: "رد شد",
 };
+
+// --------------------------------------------------------------- projects (delivery spine)
+export const PROJECT_STATUS_LABELS: Record<string, string> = {
+  intake: "دریافت",
+  briefing: "تهیه بریف",
+  in_delivery: "در حال تحویل",
+  in_review: "بازبینی",
+  delivered: "تحویل‌شده",
+  on_hold: "متوقف",
+  archived: "بایگانی",
+};
+
+export const PROJECT_STATUS_TONES: Record<string, BadgeTone> = {
+  intake: "slate",
+  briefing: "sky",
+  in_delivery: "indigo",
+  in_review: "amber",
+  delivered: "green",
+  on_hold: "orange",
+  archived: "slate",
+};
+
+export const PROJECT_DELIVERY_MODE_LABELS: Record<string, string> = {
+  manual: "دستی",
+  agent_dispatch: "ارجاع به ایجنت (به‌زودی)",
+};

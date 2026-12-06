@@ -23,6 +23,8 @@ interface AuthContextValue {
   canTriggerDailyRun: boolean;
   canApproveProposals: boolean;
   canSubmitProposals: boolean;
+  canReadProjects: boolean;
+  canManageProjects: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -84,6 +86,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       canTriggerDailyRun: ["admin", "sales_manager", "employee"].includes(role),
       canApproveProposals: ["admin", "sales_manager"].includes(role),
       canSubmitProposals: ["admin", "sales_manager"].includes(role),
+      canReadProjects: ["admin", "sales_manager", "employee", "technical_reviewer", "readonly"].includes(role),
+      canManageProjects: ["admin", "sales_manager", "employee"].includes(role),
     };
   }, [user, loading, login, logout]);
 

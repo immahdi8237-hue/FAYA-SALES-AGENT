@@ -55,14 +55,16 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "proposals:approve", "submissions:trigger", "pipeline:write", "sources:read",
         "campaigns:write", "reports:read", "notifications:read", "daily_run:trigger", "assignments:write",
         "marketing:write", "content:approve", "channels:manage", "nurture:write",
+        "projects:read", "projects:write",
     },
     "employee": {
         "opportunities:read", "opportunities:write", "conversations:read", "conversations:write",
         "pipeline:write", "sources:read", "reports:read", "notifications:read", "daily_run:trigger",
         "marketing:write", "nurture:write",
+        "projects:read", "projects:write",
     },
-    "technical_reviewer": {"opportunities:read", "conversations:read", "proposals:review", "reports:read", "notifications:read", "content:approve"},
-    "readonly": {"opportunities:read", "conversations:read", "sources:read", "reports:read", "notifications:read"},
+    "technical_reviewer": {"opportunities:read", "conversations:read", "proposals:review", "reports:read", "notifications:read", "content:approve", "projects:read"},
+    "readonly": {"opportunities:read", "conversations:read", "sources:read", "reports:read", "notifications:read", "projects:read"},
 }
 
 # Content lifecycle (draft -> human approval gate -> schedule -> publish). Nothing is published
@@ -390,6 +392,40 @@ class Submission(TimestampMixin, Base):
 
     proposal: Mapped[Proposal] = relationship(back_populates="submissions")
     opportunity: Mapped[Opportunity] = relationship(back_populates="submissions")
+
+
+# --------------------------------------------------------------------------- project delivery spine
+# A won opportunity becomes a Project: the backbone that carries the agreed scope from sale to
+# delivery. delivery_mode is the hook where an external coding agent (MCP) will plug in later;
+# today it stays "manual" so nothing is dispatched to a real client without a human gate.
+PROJECT_STATUSES = ["intake", "briefing", "in_delivery", "in_review", "delivered", "on_hold", "archived"]
+
+
+class Project(TimestampMixin, Base):
+    __tablename__ = "projects"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), default="", index=True)
+    opportunity_id: Mapped[int | None] = mapped_column(ForeignKey("opportunities.id", ondelete="SET NULL"), nullable=True, index=True)
+    proposal_id: Mapped[int | None] = mapped_column(ForeignKey("proposals.id", ondelete="SET NULL"), nullable=True)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id", ondelete="SET NULL"), nullable=True, index=True)
+
+    title: Mapped[str] = mapped_column(String(512), default="")
+    summary: Mapped[str] = mapped_column(Text, default="")            # agreed scope / brief
+    deliverables: Mapped[list] = mapped_column(JSON, default=list)    # [{title, note}]
+    milestones: Mapped[list] = mapped_column(JSON, default=list)      # [{title, due, status}]
+
+    price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    currency: Mapped[str] = mapped_column(String(16), default="IRR")
+    status: Mapped[str] = mapped_column(String(32), default="intake", index=True)
+    delivery_mode: Mapped[str] = mapped_column(String(32), default="manual")  # manual|agent_dispatch (reserved)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+
+    opportunity: Mapped[Opportunity | None] = relationship()
+    proposal: Mapped[Proposal | None] = relationship()
+    customer: Mapped[Customer | None] = relationship()
+    owner: Mapped[User | None] = relationship()
 
 
 # --------------------------------------------------------------------------- conversations

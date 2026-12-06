@@ -141,6 +141,44 @@ export interface PendingSignup {
   created_at: string | null;
 }
 
+export interface ProjectDeliverable {
+  title: string;
+  note?: string;
+}
+
+export interface ProjectMilestone {
+  title: string;
+  due?: string;
+  status?: string; // pending | done
+}
+
+export interface ProjectSummary {
+  id: number;
+  code: string;
+  title: string;
+  status: string;
+  delivery_mode: string;
+  currency: string;
+  price: number | null;
+  deliverable_count: number;
+  milestone_count: number;
+  milestones_done: number;
+  owner: { id: number; name: string } | null;
+  opportunity_id: number | null;
+  created_at: string | null;
+}
+
+export interface ProjectDetail extends ProjectSummary {
+  summary: string;
+  deliverables: ProjectDeliverable[];
+  milestones: ProjectMilestone[];
+  notes: string;
+  proposal_id: number | null;
+  customer_id: number | null;
+  customer_name: string;
+  updated_at: string | null;
+}
+
 export interface LoginResponse {
   access_token: string;
   token_type: string;
@@ -1227,6 +1265,51 @@ export const api = {
       request<UserOut>(`/auth/users/${id}/approve`, { method: "POST" }),
     rejectSignup: (id: number, reason = "") =>
       request<UserOut>(`/auth/users/${id}/reject`, { method: "POST", body: { reason } }),
+  },
+
+  projects: {
+    list: (status?: string) =>
+      request<ProjectSummary[]>("/projects", { query: status ? { status } : undefined }),
+    get: (id: number) => request<ProjectDetail>(`/projects/${id}`),
+    create: (body: {
+      title: string;
+      summary?: string;
+      customer_id?: number | null;
+      opportunity_id?: number | null;
+      price?: number | null;
+      currency?: string;
+      deliverables?: ProjectDeliverable[];
+      milestones?: ProjectMilestone[];
+      owner_id?: number | null;
+      notes?: string;
+    }) => request<ProjectDetail>("/projects", { method: "POST", body }),
+    createFromOpportunity: (body: {
+      opportunity_id: number;
+      title?: string;
+      summary?: string;
+      price?: number | null;
+      owner_id?: number | null;
+      deliverables?: ProjectDeliverable[];
+      milestones?: ProjectMilestone[];
+      notes?: string;
+    }) => request<ProjectDetail>("/projects/from-opportunity", { method: "POST", body }),
+    update: (
+      id: number,
+      body: {
+        title?: string;
+        summary?: string;
+        customer_id?: number | null;
+        price?: number | null;
+        currency?: string;
+        deliverables?: ProjectDeliverable[];
+        milestones?: ProjectMilestone[];
+        owner_id?: number | null;
+        notes?: string;
+      }
+    ) => request<ProjectDetail>(`/projects/${id}`, { method: "PATCH", body }),
+    advance: (id: number, to?: string) =>
+      request<ProjectDetail>(`/projects/${id}/advance`, { method: "POST", body: to ? { to } : {} }),
+    archive: (id: number) => request<{ ok: boolean }>(`/projects/${id}`, { method: "DELETE" }),
   },
 
   // public, unauthenticated — used by the login screen and app shell before auth
