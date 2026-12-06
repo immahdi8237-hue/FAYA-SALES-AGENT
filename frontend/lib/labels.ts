@@ -441,3 +441,27 @@ export const PROJECT_DELIVERY_MODE_LABELS: Record<string, string> = {
   manual: "دستی",
   agent_dispatch: "ارجاع به ایجنت (به‌زودی)",
 };
+
+// ------------------------------------------------------- agent dispatch tasks
+export const AGENT_TASK_STATUS_LABELS: Record<string, string> = {
+  draft: "پیش‌نویس بریف",
+  ready: "آماده ارجاع",
+  dispatched: "ارجاع‌شده به ایجنت",
+  in_progress: "در حال ساخت",
+  review: "در انتظار بازبینی",
+  completed: "تکمیل‌شده",
+  failed: "ناموفق",
+  cancelled: "لغوشده",
+};
+
+export const AGENT_TASK_STATUS_TONES: Record<string, BadgeTone> = {
+  draft: "slate",
+  ready: "sky",
+  dispatched: "indigo",
+  in_progress: "violet",
+  review: "amber",
+  completed: "green",
+  failed: "red",
+  cancelled: "slate",
+};
+

@@ -55,7 +55,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "proposals:approve", "submissions:trigger", "pipeline:write", "sources:read",
         "campaigns:write", "reports:read", "notifications:read", "daily_run:trigger", "assignments:write",
         "marketing:write", "content:approve", "channels:manage", "nurture:write",
-        "projects:read", "projects:write",
+        "projects:read", "projects:write", "agent:dispatch",
     },
     "employee": {
         "opportunities:read", "opportunities:write", "conversations:read", "conversations:write",
@@ -426,6 +426,43 @@ class Project(TimestampMixin, Base):
     proposal: Mapped[Proposal | None] = relationship()
     customer: Mapped[Customer | None] = relationship()
     owner: Mapped[User | None] = relationship()
+
+
+# --------------------------------------------------------------------------- coding-agent dispatch
+# A project's agreed scope is compiled into a structured build brief and packaged as an AgentTask.
+# The task is created as a draft, then a human approves it (the gate), then it is handed to a coding
+# agent adapter. No adapter is wired yet, so dispatch is refused until one is configured — nothing is
+# ever sent to an agent or a client without both a human approval and a real adapter.
+AGENT_TASK_STATUSES = ["draft", "ready", "dispatched", "in_progress", "review", "completed", "failed", "cancelled"]
+
+
+class AgentTask(TimestampMixin, Base):
+    __tablename__ = "agent_tasks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), default="", index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
+
+    title: Mapped[str] = mapped_column(String(512), default="")
+    brief: Mapped[str] = mapped_column(Text, default="")            # human-readable build brief
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)       # machine context handed to the adapter
+
+    status: Mapped[str] = mapped_column(String(32), default="draft", index=True)
+    agent_kind: Mapped[str] = mapped_column(String(64), default="mcp_coding_agent")  # reserved adapter id
+
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    approved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    result_summary: Mapped[str] = mapped_column(Text, default="")
+    result_ref: Mapped[str] = mapped_column(String(512), default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+
+    project: Mapped[Project | None] = relationship()
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    approved_by: Mapped[User | None] = relationship(foreign_keys=[approved_by_id])
 
 
 # --------------------------------------------------------------------------- conversations

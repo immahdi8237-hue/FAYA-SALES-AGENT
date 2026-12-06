@@ -3,13 +3,17 @@
 import { useMemo, useState } from "react";
 import {
   Archive,
+  Bot,
   Briefcase,
+  Check,
   CheckCircle2,
   Circle,
   FolderKanban,
   Plus,
+  Send,
   ShieldAlert,
   Trash2,
+  X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { SectionCard } from "@/components/SectionCard";
@@ -22,9 +26,11 @@ import { Field, Input, Select, Textarea } from "@/components/Field";
 import { useToast } from "@/components/Toast";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
-import { api, type ProjectDetail, type ProjectSummary } from "@/lib/api";
+import { api, type AgentTask, type ProjectDetail, type ProjectSummary } from "@/lib/api";
 import { faNum, formatDateTime, formatIRR } from "@/lib/format";
 import {
+  AGENT_TASK_STATUS_LABELS,
+  AGENT_TASK_STATUS_TONES,
   PROJECT_DELIVERY_MODE_LABELS,
   PROJECT_STATUS_LABELS,
   PROJECT_STATUS_TONES,
@@ -47,7 +53,7 @@ export default function ProjectsPage() {
 }
 
 function ProjectsContent() {
-  const { loading: authLoading, isAdmin, canReadProjects, canManageProjects } = useAuth();
+  const { loading: authLoading, isAdmin, canReadProjects, canManageProjects, canDispatchAgent } = useAuth();
   const toast = useToast();
   const [statusFilter, setStatusFilter] = useState("");
   const projects = useApi(() => api.projects.list(statusFilter || undefined), [statusFilter]);
@@ -132,6 +138,7 @@ function ProjectsContent() {
           id={detailId}
           canWrite={canManageProjects}
           isAdmin={isAdmin}
+          canDispatchAgent={canDispatchAgent}
           onClose={() => setDetailId(null)}
           onChanged={projects.reload}
         />
@@ -301,12 +308,14 @@ function ProjectDetailModal({
   id,
   canWrite,
   isAdmin,
+  canDispatchAgent,
   onClose,
   onChanged,
 }: {
   id: number;
   canWrite: boolean;
   isAdmin: boolean;
+  canDispatchAgent: boolean;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -504,6 +513,8 @@ function ProjectDetailModal({
             )}
           </div>
 
+          <DispatchSection projectId={p.id} canWrite={canWrite} canDispatch={canDispatchAgent} />
+
           <p className="text-[11px] text-slate-400">
             ساخته‌شده: {p.created_at ? formatDateTime(p.created_at) : "—"}
             {p.opportunity_id ? ` · فرصت #${faNum(p.opportunity_id)}` : ""}
@@ -554,3 +565,165 @@ const ADVANCE_NEXT: Record<string, string> = {
   in_delivery: "in_review",
   in_review: "delivered",
 };
+
+function DispatchSection({
+  projectId,
+  canWrite,
+  canDispatch,
+}: {
+  projectId: number;
+  canWrite: boolean;
+  canDispatch: boolean;
+}) {
+  const toast = useToast();
+  const tasks = useApi(() => api.agentTasks.list(projectId), [projectId]);
+  const [busy, setBusy] = useState(false);
+  const [openBrief, setOpenBrief] = useState<number | null>(null);
+
+  async function run(fn: () => Promise<unknown>, okMsg: string) {
+    setBusy(true);
+    try {
+      await fn();
+      await tasks.reload();
+      if (okMsg) toast.success(okMsg);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "خطا در اجرای عملیات");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const rows = tasks.data ?? [];
+
+  return (
+    <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100">
+          <Bot size={16} aria-hidden className="text-indigo-500" />
+          ارجاع به ایجنت کدنویسی
+        </p>
+        {canWrite && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={busy}
+            onClick={() =>
+              void run(() => api.agentTasks.createFromProject(projectId), "بریف ساخت ساخته شد (پیش‌نویس)")
+            }
+          >
+            <Plus size={14} aria-hidden /> ساخت بریف ساخت
+          </button>
+        )}
+      </div>
+      <p className="mb-3 text-[11px] text-slate-500 dark:text-slate-400">
+        دامنه توافقی این پروژه به یک بریف ساخت تبدیل می‌شود؛ پس از تأیید انسانی، آمادهٔ ارجاع به ایجنت
+        کدنویسی (MCP) است. تا ایجنتی متصل نشود، ارجاع انجام نمی‌شود.
+      </p>
+
+      {tasks.loading ? (
+        <LoadingBlock label="در حال بارگذاری تسک‌ها…" />
+      ) : rows.length === 0 ? (
+        <p className="text-xs text-slate-400">هنوز تسکی ساخته نشده.</p>
+      ) : (
+        <ul className="space-y-2">
+          {rows.map((t) => (
+            <TaskRow
+              key={t.id}
+              t={t}
+              busy={busy}
+              canDispatch={canDispatch}
+              briefOpen={openBrief === t.id}
+              onToggleBrief={() => setOpenBrief(openBrief === t.id ? null : t.id)}
+              onApprove={() => void run(() => api.agentTasks.approve(t.id), "بریف تأیید شد")}
+              onDispatch={() => void run(() => api.agentTasks.dispatch(t.id), "به ایجنت ارجاع شد")}
+              onCancel={() => void run(() => api.agentTasks.cancel(t.id), "تسک لغو شد")}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function TaskRow({
+  t,
+  busy,
+  canDispatch,
+  briefOpen,
+  onToggleBrief,
+  onApprove,
+  onDispatch,
+  onCancel,
+}: {
+  t: AgentTask;
+  busy: boolean;
+  canDispatch: boolean;
+  briefOpen: boolean;
+  onToggleBrief: () => void;
+  onApprove: () => void;
+  onDispatch: () => void;
+  onCancel: () => void;
+}) {
+  const canApprove = canDispatch && t.status === "draft";
+  const canDispatchNow = canDispatch && t.status === "ready";
+  const canCancel = canDispatch && (t.status === "draft" || t.status === "ready");
+  return (
+    <li className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="num text-[11px] font-semibold text-slate-400">{t.code}</span>
+          <StatusPill
+            label={AGENT_TASK_STATUS_LABELS[t.status] ?? t.status}
+            tone={AGENT_TASK_STATUS_TONES[t.status] ?? "slate"}
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          {canApprove && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onApprove}>
+              <Check size={13} aria-hidden className="ml-1" /> تأیید
+            </button>
+          )}
+          {canDispatchNow && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || !t.adapter_available}
+              title={t.adapter_available ? "" : "هنوز ایجنت کدنویسی متصلی ثبت نشده است"}
+              onClick={onDispatch}
+            >
+              <Send size={13} aria-hidden className="ml-1" /> ارجاع
+            </button>
+          )}
+          {canCancel && (
+            <button type="button" className="btn btn-secondary btn-sm text-slate-500" disabled={busy} onClick={onCancel} aria-label="لغو تسک">
+              <X size={13} aria-hidden />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">{t.title}</p>
+
+      {t.status === "ready" && !t.adapter_available && (
+        <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+          آمادهٔ ارجاع است، اما هنوز هیچ ایجنت کدنویسی متصل نیست.
+        </p>
+      )}
+      {t.status === "dispatched" && t.result_ref && (
+        <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">ارجاع شد به: {t.result_ref}</p>
+      )}
+      {t.status === "failed" && t.error && (
+        <p className="mt-1 text-[11px] text-rose-500">خطا: {t.error}</p>
+      )}
+
+      <button type="button" className="mt-2 text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400" onClick={onToggleBrief}>
+        {briefOpen ? "بستن بریف" : "نمایش بریف"}
+      </button>
+      {briefOpen && (
+        <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-white p-3 text-[11px] leading-5 text-slate-600 dark:bg-slate-950 dark:text-slate-300">
+          {t.brief}
+        </pre>
+      )}
+    </li>
+  );
+}

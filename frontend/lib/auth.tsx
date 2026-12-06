@@ -25,6 +25,7 @@ interface AuthContextValue {
   canSubmitProposals: boolean;
   canReadProjects: boolean;
   canManageProjects: boolean;
+  canDispatchAgent: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -88,6 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       canSubmitProposals: ["admin", "sales_manager"].includes(role),
       canReadProjects: ["admin", "sales_manager", "employee", "technical_reviewer", "readonly"].includes(role),
       canManageProjects: ["admin", "sales_manager", "employee"].includes(role),
+      canDispatchAgent: ["admin", "sales_manager"].includes(role),
     };
   }, [user, loading, login, logout]);
 

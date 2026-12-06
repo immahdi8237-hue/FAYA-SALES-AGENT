@@ -179,6 +179,44 @@ export interface ProjectDetail extends ProjectSummary {
   updated_at: string | null;
 }
 
+export interface AgentTaskPayload {
+  project_id: number;
+  project_code: string;
+  title: string;
+  summary: string;
+  price: number | null;
+  currency: string;
+  deliverables: ProjectDeliverable[];
+  milestones: ProjectMilestone[];
+  customer_name: string;
+  opportunity_id: number | null;
+  proposal_id: number | null;
+  technologies: string[];
+  category: string;
+  owner: string;
+}
+
+export interface AgentTask {
+  id: number;
+  code: string;
+  project_id: number | null;
+  title: string;
+  status: string; // draft | ready | dispatched | in_progress | review | completed | failed | cancelled
+  agent_kind: string;
+  brief: string;
+  payload: AgentTaskPayload;
+  adapter_available: boolean;
+  created_by: { id: number; name: string } | null;
+  approved_by: { id: number; name: string } | null;
+  approved_at: string | null;
+  dispatched_at: string | null;
+  completed_at: string | null;
+  result_summary: string;
+  result_ref: string;
+  error: string;
+  created_at: string | null;
+}
+
 export interface LoginResponse {
   access_token: string;
   token_type: string;
@@ -1310,6 +1348,22 @@ export const api = {
     advance: (id: number, to?: string) =>
       request<ProjectDetail>(`/projects/${id}/advance`, { method: "POST", body: to ? { to } : {} }),
     archive: (id: number) => request<{ ok: boolean }>(`/projects/${id}`, { method: "DELETE" }),
+  },
+
+  agentTasks: {
+    list: (projectId?: number, status?: string) =>
+      request<AgentTask[]>("/agent-tasks", {
+        query: {
+          ...(projectId != null ? { project_id: projectId } : {}),
+          ...(status ? { status } : {}),
+        },
+      }),
+    get: (id: number) => request<AgentTask>(`/agent-tasks/${id}`),
+    createFromProject: (projectId: number) =>
+      request<AgentTask>(`/agent-tasks/from-project/${projectId}`, { method: "POST" }),
+    approve: (id: number) => request<AgentTask>(`/agent-tasks/${id}/approve`, { method: "POST" }),
+    dispatch: (id: number) => request<AgentTask>(`/agent-tasks/${id}/dispatch`, { method: "POST" }),
+    cancel: (id: number) => request<AgentTask>(`/agent-tasks/${id}/cancel`, { method: "POST" }),
   },
 
   // public, unauthenticated — used by the login screen and app shell before auth

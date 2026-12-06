@@ -5,6 +5,7 @@ from fastapi import APIRouter
 
 from app.api import (
     admin,
+    agent_tasks,
     auth,
     branding,
     campaigns,
@@ -30,6 +31,7 @@ api_router.include_router(campaigns.router)
 api_router.include_router(marketing.router)
 api_router.include_router(pipeline.router)
 api_router.include_router(projects.router)
+api_router.include_router(agent_tasks.router)
 api_router.include_router(admin.router)
 api_router.include_router(operations.router)
 api_router.include_router(notifications.router)
