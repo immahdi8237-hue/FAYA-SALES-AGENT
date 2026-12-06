@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import {
+  Activity,
   BarChart3,
   CalendarClock,
   CalendarDays,
@@ -44,6 +45,8 @@ import {
   type ContentIdeaRow,
   type ContentPieceOut,
   type DigestPreview,
+  type HealthBlocker,
+  type HealthSummary,
   type IdeaList,
   type MarketingCampaignIn,
   type MarketingCampaignOut,
@@ -1183,6 +1186,7 @@ function ReportsTab() {
 
   return (
     <div className="space-y-5">
+      <HealthPanel onDone={() => { summary.reload(); report.reload(); }} />
       <SectionCard
         title="خلاصه عملکرد خط بازاریابی"
         description="همهٔ اعداد فقط از رکوردهای واقعی (محتوا، توزیع، متریک‌های واردشده) ساخته می‌شوند؛ هیچ بازدیدی از خود ساخته نمی‌شود."
@@ -1681,6 +1685,79 @@ function SchedulerPanel() {
           {faNum(pv.counts.beyond_horizon)} مورد بیرون از افق زمانی بودند و زمان‌بندی نشدند (صبر می‌کنند تا اسلات مناسب‌تر).
         </p>
       ) : null}
+    </SectionCard>
+  );
+}
+
+// ------------------------------------------------------------------- marketing line health
+const BLOCKER_TONE: Record<string, "slate" | "amber" | "sky" | "green" | "red" | "violet" | "orange" | "rose"> = {
+  critical: "red", high: "orange", medium: "amber", low: "sky",
+};
+const SCORE_TONE = (score: number) => (score >= 80 ? "green" : score >= 55 ? "amber" : score >= 30 ? "orange" : "red");
+
+function HealthPanel({ onDone }: { onDone?: () => void }) {
+  const { toast } = useToast();
+  const { isSalesManager, isAdmin } = useAuth();
+  const canWrite = isSalesManager || isAdmin;
+  const health = useApi(() => api.marketing.lineHealth(), []);
+  const [busy, setBusy] = useState(false);
+
+  async function nudge() {
+    setBusy(true);
+    try {
+      const r = await api.marketing.nudgeHealth({ min_severity: "medium" });
+      toast(r.notified ? `${faNum(r.notified)} یادآوری برای ${faNum(r.blockers.length)} گره ارسال شد` : "گره قابل‌یادآوری‌ای نبود", "success");
+      health.reload();
+      onDone?.();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "ارسال یادآوری ناموفق بود", "error");
+    } finally { setBusy(false); }
+  }
+
+  if (health.loading) return <CardSkeleton count={1} />;
+  if (health.error) return <ErrorState message={health.error} onRetry={health.reload} />;
+  const h: HealthSummary = health.data ?? { healthy: true, score: 100, level: "سالم", blocker_count: 0, blockers: [], counts: { awaiting_approval: 0, scheduled: 0, published: 0, active_campaigns: 0, new_ideas: 0 }, generated_at: "" };
+
+  return (
+    <SectionCard
+      title="سلامت خط بازاریابی"
+      description="گره‌ها فقط از رکوردهای واقعی تشخیص داده می‌شوند؛ یادآوری از انسان می‌خواهد درگاه را باز کند و هرگز خودش تأیید یا انتشار انجام نمی‌دهد."
+      actions={
+        <span className="flex items-center gap-2">
+          <Badge tone={SCORE_TONE(h.score)}>امتیاز {faNum(h.score)} — {h.level}</Badge>
+          {canWrite && h.blockers.length > 0 ? (
+            <button type="button" className="btn-primary btn-sm" onClick={nudge} disabled={busy}>
+              <Send size={13} aria-hidden /> {busy ? "در حال ارسال…" : "یادآوری گره‌ها"}
+            </button>
+          ) : null}
+        </span>
+      }
+    >
+      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <Stat label="در انتظار تأیید" value={h.counts.awaiting_approval} />
+        <Stat label="زمان‌بندی‌شده" value={h.counts.scheduled} />
+        <Stat label="منتشرشده" value={h.counts.published} />
+        <Stat label="کمپین فعال" value={h.counts.active_campaigns} />
+        <Stat label="ایدهٔ جدید" value={h.counts.new_ideas} />
+      </div>
+      {h.healthy ? (
+        <p className="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+          <Activity size={13} aria-hidden /> خط بازاریابی بدون گره فعال است.
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {h.blockers.map((b: HealthBlocker) => (
+            <li key={b.code} className="rounded-lg border border-slate-200 px-3 py-2 text-[11px] dark:border-slate-800">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-700 dark:text-slate-200">{b.title}</span>
+                <Badge tone={BLOCKER_TONE[b.severity] ?? "slate"}>{b.severity_fa} · {faNum(b.count)}</Badge>
+              </div>
+              <p className="mt-1 text-slate-600 dark:text-slate-300">{b.detail}</p>
+              <p className="mt-1 text-[10px] text-slate-400">اقدام: {b.action}</p>
+            </li>
+          ))}
+        </ul>
+      )}
     </SectionCard>
   );
 }

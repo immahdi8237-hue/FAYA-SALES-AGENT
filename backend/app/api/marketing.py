@@ -846,6 +846,33 @@ def scheduler_plan(body: SchedulerPlanIn, db: DbSession, user: CurrentUser):
     return result
 
 
+# --------------------------------------------------------------------------- line health / blockers
+@router.get("/health")
+def line_health(db: DbSession, user: CurrentUser, review_sla_days: int = 2, measure_window_days: int = 30):
+    """Ranked, real blockers stalling the marketing line + a 0-100 health score. Derived from rows only."""
+    from app.services.marketing_health import health_summary
+    return health_summary(db, review_sla_days=max(0, min(review_sla_days, 60)),
+                          measure_window_days=max(1, min(measure_window_days, 180)))
+
+
+class HealthNudgeIn(BaseModel):
+    min_severity: str = "medium"
+    max_items: int = 6
+
+
+@router.post("/health/nudge")
+def line_health_nudge(body: HealthNudgeIn, db: DbSession, user: CurrentUser):
+    """Ask the relevant roles to clear the top blockers. Never approves, publishes or bypasses a gate."""
+    _can_write(user)
+    from app.services.marketing_health import nudge_blockers
+    if body.min_severity not in ("critical", "high", "medium", "low"):
+        raise HTTPException(400, "سطح شدت نامعتبر است")
+    result = nudge_blockers(db, min_severity=body.min_severity, max_items=max(1, min(body.max_items, 12)))
+    audit(db, user, "marketing_health_nudged", "marketing", None,
+          {"notified": result["notified"], "blockers": result["blockers"]})
+    return result
+
+
 # --------------------------------------------------------------------------- autopilot
 @router.post("/run")
 async def run_marketing(db: DbSession, user: CurrentUser):

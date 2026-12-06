@@ -78,6 +78,19 @@ async def _followup_job() -> None:
         db.close()
 
 
+def _marketing_health_job() -> None:
+    """Nudge the relevant roles about high/critical blockers stalling the marketing line (no auto-fix)."""
+    from app.services.marketing_health import nudge_blockers
+
+    db = SessionLocal()
+    try:
+        nudge_blockers(db, min_severity="high", max_items=4)
+    except Exception:
+        log.exception("marketing health nudge failed")
+    finally:
+        db.close()
+
+
 def _marketing_schedule_job() -> None:
     """Place already-approved content into its measured best-time slots. Never approves or
     publishes — distribution's channel-verification gate stays authoritative."""
@@ -177,6 +190,10 @@ def start_scheduler() -> AsyncIOScheduler | None:
     _scheduler.add_job(_marketing_schedule_job, CronTrigger(hour=10, minute=15),
                        id="marketing_auto_scheduler", replace_existing=True,
                        name="زمان‌بندی هوشمند محتوای تأییدشده")
+    # daily health nudge for high/critical marketing-line blockers (asks humans, never auto-fixes)
+    _scheduler.add_job(_marketing_health_job, CronTrigger(hour=8, minute=30),
+                       id="marketing_health_nudge", replace_existing=True,
+                       name="یادآوری گره‌های بازاریابی")
 
     _scheduler.start()
     log.info("scheduler started with %d jobs", len(_scheduler.get_jobs()))

@@ -1009,6 +1009,36 @@ export interface SchedulerStatus {
   timezone: string;
 }
 
+export interface HealthBlocker {
+  code: string;
+  severity: "critical" | "high" | "medium" | "low";
+  severity_fa: string;
+  count: number;
+  title: string;
+  detail: string;
+  action: string;
+  link: string;
+}
+
+export interface HealthSummary {
+  healthy: boolean;
+  score: number;
+  level: string;
+  blocker_count: number;
+  blockers: HealthBlocker[];
+  counts: {
+    awaiting_approval: number; scheduled: number; published: number;
+    active_campaigns: number; new_ideas: number;
+  };
+  generated_at: string;
+}
+
+export interface HealthNudgeResult {
+  notified: number;
+  blockers: string[];
+  roles: string[];
+}
+
 export interface NurtureSequenceOut {
   id: number;
   name: string;
@@ -1385,6 +1415,9 @@ export const api = {
       request<SchedulerPreview>("/marketing/scheduler/preview", { query: params as Record<string, string | number> }),
     schedulerPlan: (body: { campaign_id?: number; channel_key?: string; from_dt?: string; horizon_days?: number; min_pieces?: number; limit?: number } = {}) =>
       request<SchedulerPlanResult>("/marketing/scheduler/plan", { method: "POST", body }),
+    lineHealth: () => request<HealthSummary>("/marketing/health"),
+    nudgeHealth: (body: { min_severity?: string; max_items?: number } = {}) =>
+      request<HealthNudgeResult>("/marketing/health/nudge", { method: "POST", body }),
 
     run: () => request<{ started: boolean; message: string }>("/marketing/run", { method: "POST" }),
   },
