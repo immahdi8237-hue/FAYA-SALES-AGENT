@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.deps import DbSession, audit, require_admin, CurrentUser
 from app.core.security import create_access_token, hash_password, verify_password
@@ -16,6 +16,17 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 class LoginRequest(BaseModel):
     username: str
     password: str
+
+
+class RegisterRequest(BaseModel):
+    username: str
+    email: str
+    password: str
+    full_name: str = ""
+
+
+class ForgotPasswordRequest(BaseModel):
+    identifier: str  # username or email
 
 
 class UserCreate(BaseModel):
@@ -52,6 +63,56 @@ def login(body: LoginRequest, db: DbSession):
     token = create_access_token(str(user.id), user.role)
     audit(db, user, "login", "user", user.id)
     return {"access_token": token, "token_type": "bearer", "user": _user_out(user)}
+
+
+@router.post("/register", status_code=201)
+def register(body: RegisterRequest, db: DbSession):
+    """Self-service signup that does NOT grant access: the account is created inactive and an admin
+    must approve it (flip is_active) before login works. This keeps the 'authorized users only' gate."""
+    from app.services.notifications import notify_role
+
+    username = body.username.strip()
+    email = body.email.strip().lower()
+    if len(username) < 3:
+        raise HTTPException(422, "نام کاربری باید حداقل ۳ نویسه باشد")
+    if len(body.password) < 8:
+        raise HTTPException(422, "رمز عبور باید حداقل ۸ نویسه باشد")
+    if db.scalar(select(User).where(User.username == username).limit(1)):
+        raise HTTPException(409, "این نام کاربری قبلاً ثبت شده است")
+    if db.scalar(select(User).where(User.email == email).limit(1)):
+        raise HTTPException(409, "این ایمیل قبلاً ثبت شده است")
+    u = User(username=username, email=email, password_hash=hash_password(body.password),
+             full_name=body.full_name.strip(), role="employee", is_active=False)
+    db.add(u)
+    db.commit()
+    db.refresh(u)
+    audit(db, None, "signup_request", "user", u.id, {"username": u.username, "email": u.email})
+    notify_role(db, "admin", "signup_request",
+                f"درخواست ثبت‌نام جدید — {u.username}",
+                f"کاربر «{u.full_name or u.username}» با ایمیل {u.email} ثبت‌نام کرد و در انتظار تأیید شماست.",
+                link="/users", urgency="normal")
+    return {"ok": True,
+            "message": "درخواست ثبت‌نام شما ثبت شد. پس از تأیید مدیر می‌توانید وارد سامانه شوید."}
+
+
+@router.post("/forgot-password")
+def forgot_password(body: ForgotPasswordRequest, db: DbSession):
+    """Records a reset request for an admin to fulfil. Always returns the same generic message so it
+    never reveals whether an account exists (no user enumeration)."""
+    from app.services.notifications import notify_role
+
+    ident = (body.identifier or "").strip()
+    lowered = ident.lower()
+    user = db.scalar(select(User).where((User.username == ident) | (func.lower(User.email) == lowered)).limit(1))
+    if user:
+        audit(db, None, "password_reset_request", "user", user.id, {"identifier": ident})
+        notify_role(db, "admin", "password_reset_request",
+                    f"درخواست بازیابی رمز عبور — {user.username}",
+                    f"کاربر «{user.full_name or user.username}» درخواست بازیابی رمز عبور داده است. "
+                    "از بخش کاربران رمز جدید تنظیم کنید.",
+                    link="/users", urgency="normal")
+    return {"ok": True,
+            "message": "اگر حسابی با این مشخصات وجود داشته باشد، درخواست شما برای مدیر ثبت شد تا رمز تازه تعیین کند."}
 
 
 @router.get("/me")

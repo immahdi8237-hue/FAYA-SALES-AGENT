@@ -1174,6 +1174,23 @@ export const api = {
         body: { username, password },
         auth: false,
       }),
+    register: (body: {
+      username: string;
+      email: string;
+      password: string;
+      full_name?: string;
+    }) =>
+      request<{ ok: boolean; message: string }>("/auth/register", {
+        method: "POST",
+        body,
+        auth: false,
+      }),
+    forgotPassword: (identifier: string) =>
+      request<{ ok: boolean; message: string }>("/auth/forgot-password", {
+        method: "POST",
+        body: { identifier },
+        auth: false,
+      }),
     me: () => request<UserOut>("/auth/me"),
     listUsers: () => request<UserOut[]>("/auth/users"),
     createUser: (body: {
