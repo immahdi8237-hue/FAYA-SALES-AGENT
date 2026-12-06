@@ -230,3 +230,51 @@ def nudge_blockers(db: Session, *, roles: tuple[str, ...] = ("sales_manager", "a
             sent += len(made)
     return {"notified": sent, "blockers": [b["code"] for b in blockers[: max(0, max_items)]],
             "roles": list(roles)}
+
+
+# ------------------------------------------------------------------ review SLA escalation
+def _last_notified_at(db: Session, ntype: str) -> datetime | None:
+    from app.db.models import Notification
+    last = db.scalar(select(func.max(Notification.created_at)).where(Notification.type == ntype))
+    return _aware(last) if last else None
+
+
+def escalate_review_sla(db: Session, *, now: datetime | None = None, first_days: int = 1,
+                        admin_days: int = 3, quiet_hours: int = 12) -> dict:
+    """Tiered reminder for content stuck in the approval queue: approvers first, then admins.
+
+    Deduplicates so repeated scheduler runs do not spam — a tier only fires if the previous one of the
+    same kind is older than ``quiet_hours``. This NEVER approves or publishes; it only asks a human to
+    clear the gate, so the human-approval invariant is fully preserved.
+    """
+    from app.services.notifications import notify_role
+
+    now = _aware(now)
+    review = db.scalars(select(ContentPiece).where(ContentPiece.status == "awaiting_approval")).all()
+    out = {"pending": len(review), "oldest_days": 0, "reminded": 0, "escalated": 0}
+    if not review:
+        return out
+    oldest = max(_age_days(p.created_at, now) for p in review)
+    out["oldest_days"] = oldest
+    quiet = timedelta(hours=max(0, quiet_hours))
+
+    if oldest >= max(0, first_days):
+        last = _last_notified_at(db, "review_reminder")
+        if last is None or (now - last) >= quiet:
+            made = notify_role(
+                db, "sales_manager", "review_reminder",
+                f"یادآوری: {len(review)} محتوا در انتظار تأیید است",
+                f"قدیمی‌ترین قطعه {oldest} روز معوق مانده. لطفاً در «استودیو محتوا» بررسی کنید.",
+                link="/marketing", urgency="normal")
+            out["reminded"] = len(made)
+
+    if oldest >= max(first_days, admin_days):
+        last = _last_notified_at(db, "review_escalation")
+        if last is None or (now - last) >= quiet:
+            made = notify_role(
+                db, "admin", "review_escalation",
+                f"تشدید: صف تأیید بازاریابی بیش از {admin_days} روز معوق",
+                f"{len(review)} قطعه منتظر تأیید؛ قدیمی‌ترین {oldest} روز. درگاه انسانی عمدأ دست‌نخورده است.",
+                link="/marketing", urgency="high")
+            out["escalated"] = len(made)
+    return out

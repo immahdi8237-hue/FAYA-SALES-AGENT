@@ -23,6 +23,7 @@ from app.db.models import (
     Keyword,
     MarketingChannel,
     Opportunity,
+    SearchProfile,
 )
 
 # Stages that mean the opportunity is finished and no longer a useful topic signal.
@@ -193,3 +194,79 @@ def produce_from_idea(db: Session, idea: ContentIdea, campaign: Campaign, channe
     db.commit()
     db.refresh(piece)
     return piece
+
+
+# ------------------------------------------------------------------ demand-weighted scoring
+def _keyword_demand(db: Session, text: str) -> int:
+    """How many *active* search profiles currently seek this term as an include keyword."""
+    if not text:
+        return 0
+    return int(db.scalar(
+        select(func.count(func.distinct(SearchProfile.id)))
+        .select_from(Keyword)
+        .join(SearchProfile, Keyword.search_profile_id == SearchProfile.id)
+        .where(SearchProfile.is_active.is_(True), Keyword.kind == "include", Keyword.text == text)
+    ) or 0)
+
+
+def _opportunity_priority(db: Session, ref: str) -> int | None:
+    """Re-score an idea from its origin opportunity: real score + budget signal + recency."""
+    if not (ref or "").isdigit():
+        return None
+    opp = db.get(Opportunity, int(ref))
+    if not opp:
+        return None
+    base = int(max(0, min(opp.score if opp.score is not None else 0.0, 100)))
+    if opp.budget_min or opp.budget_max:
+        base += 8
+    collected = opp.collected_at
+    if collected is not None:
+        age = (datetime.now(timezone.utc) - (collected if collected.tzinfo else
+               collected.replace(tzinfo=timezone.utc))).days
+        if age <= 14:
+            base += 15
+        elif age <= 30:
+            base += 10
+        elif age <= 45:
+            base += 5
+    return int(max(0, min(base, 100)))
+
+
+def score_backlog(db: Session, *, campaign_id: int | None = None, sources: tuple[str, ...] =
+                  ("opportunity", "keyword")) -> dict:
+    """Recompute idea priority from real demand signals. Never touches manual ideas, and never
+    changes an idea into content — scoring is a backlog ordering, not production or publishing."""
+    updated = {"opportunity": 0, "keyword": 0}
+    stmt = select(ContentIdea).where(ContentIdea.source.in_(sources),
+                                     ContentIdea.status.in_(["new", "queued"]))
+    if campaign_id is not None:
+        stmt = stmt.where(ContentIdea.campaign_id == campaign_id)
+    for idea in db.scalars(stmt).all():
+        if idea.source == "keyword":
+            idea.priority = int(max(0, min(10 + _keyword_demand(db, idea.source_ref) * 15, 100)))
+            updated["keyword"] += 1
+        elif idea.source == "opportunity":
+            p = _opportunity_priority(db, idea.source_ref)
+            if p is not None:
+                idea.priority = p
+                updated["opportunity"] += 1
+    db.commit()
+    return {"updated": updated}
+
+
+def auto_queue_top(db: Session, *, n: int = 5, campaign_id: int | None = None) -> dict:
+    """Promote the top-`n` highest-priority NEW ideas to queued. Ordering the backlog only — it does
+    not produce content (that still needs a human to convert an idea through the approval gate)."""
+    stmt = select(ContentIdea).where(ContentIdea.status == "new")
+    if campaign_id is not None:
+        stmt = stmt.where(ContentIdea.campaign_id == campaign_id)
+    ideas = db.scalars(stmt.order_by(ContentIdea.priority.desc(), ContentIdea.id.asc())
+                       .limit(max(1, min(n, 50)))).all()
+    queued = []
+    for idea in ideas:
+        idea.status = "queued"
+        db.add(ActivityLog(entity_type="content_idea", entity_id=idea.id, action="idea_auto_queued",
+                           detail={"priority": idea.priority, "source": idea.source}))
+        queued.append(idea.id)
+    db.commit()
+    return {"queued": queued, "count": len(queued)}

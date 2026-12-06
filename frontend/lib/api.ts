@@ -1039,6 +1039,86 @@ export interface HealthNudgeResult {
   roles: string[];
 }
 
+export interface ScoreRow {
+  piece_id: number;
+  title: string;
+  campaign_id: number | null;
+  channel_key: string;
+  angle: string;
+  engine: string;
+  status: string;
+  published_at: string | null;
+  impressions: number;
+  clicks: number;
+  engagements: number;
+  leads: number;
+  mqls: number;
+  samples: number;
+  score: number;
+  ctr_pct: number;
+  engagement_rate_pct: number;
+  leads_per_1k: number;
+}
+
+export interface ChannelRoiRow {
+  channel_key: string;
+  pieces_measured: number;
+  impressions: number;
+  clicks: number;
+  engagements: number;
+  leads: number;
+  mqls: number;
+  score: number;
+  ctr_pct: number;
+  engagement_rate_pct: number;
+  leads_per_1k: number;
+}
+
+export interface PerformanceInsights {
+  has_data: boolean;
+  scored_pieces: number;
+  unmeasured_published: number;
+  winners: ScoreRow[];
+  losers: ScoreRow[];
+  channels: ChannelRoiRow[];
+  recommendations: Array<{ level: string; text: string }>;
+  generated_at: string;
+}
+
+export interface TrackedLink {
+  piece_id: number;
+  title: string;
+  channel_key: string;
+  status: string;
+  angle: string;
+  url: string;
+  utm: Record<string, string>;
+}
+
+export interface CampaignLinks {
+  campaign_id: number;
+  campaign_name: string;
+  base: string;
+  target: string;
+  links: TrackedLink[];
+}
+
+export interface IdeaScoreResult {
+  updated: { opportunity: number; keyword: number };
+}
+
+export interface IdeaAutoQueueResult {
+  queued: number[];
+  count: number;
+}
+
+export interface EscalateResult {
+  pending: number;
+  oldest_days: number;
+  reminded: number;
+  escalated: number;
+}
+
 export interface NurtureSequenceOut {
   id: number;
   name: string;
@@ -1418,6 +1498,20 @@ export const api = {
     lineHealth: () => request<HealthSummary>("/marketing/health"),
     nudgeHealth: (body: { min_severity?: string; max_items?: number } = {}) =>
       request<HealthNudgeResult>("/marketing/health/nudge", { method: "POST", body }),
+    performanceInsights: (campaignId?: number) =>
+      request<PerformanceInsights>("/marketing/performance/insights", { query: campaignId ? { campaign_id: campaignId } : {} }),
+    performanceContent: (params: { campaign_id?: number; channel_key?: string; status?: string; limit?: number } = {}) =>
+      request<ScoreRow[]>("/marketing/performance/content", { query: params as Record<string, string | number> }),
+    performanceChannels: (campaignId?: number) =>
+      request<ChannelRoiRow[]>("/marketing/performance/channels", { query: campaignId ? { campaign_id: campaignId } : {} }),
+    campaignLinks: (campaignId: number, target = "") =>
+      request<CampaignLinks>("/marketing/links", { query: { campaign_id: campaignId, target } }),
+    scoreIdeas: (campaignId?: number) =>
+      request<IdeaScoreResult>("/marketing/ideas/score", { method: "POST", query: campaignId ? { campaign_id: campaignId } : {} }),
+    autoQueueIdeas: (body: { n?: number; campaign_id?: number } = {}) =>
+      request<IdeaAutoQueueResult>("/marketing/ideas/auto-queue", { method: "POST", body }),
+    escalateReview: (body: { first_days?: number; admin_days?: number } = {}) =>
+      request<EscalateResult>("/marketing/health/escalate", { method: "POST", body }),
 
     run: () => request<{ started: boolean; message: string }>("/marketing/run", { method: "POST" }),
   },

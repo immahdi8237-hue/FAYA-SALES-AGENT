@@ -873,6 +873,87 @@ def line_health_nudge(body: HealthNudgeIn, db: DbSession, user: CurrentUser):
     return result
 
 
+# --------------------------------------------------------------------------- performance scoreboard
+@router.get("/performance/content")
+def performance_content(db: DbSession, user: CurrentUser, campaign_id: int | None = None,
+                        channel_key: str = "", status: str = "", limit: int = 50):
+    from app.services.marketing_performance import content_scoreboard
+    return content_scoreboard(db, campaign_id=campaign_id, channel_key=channel_key or None,
+                              status=status or None, limit=max(1, min(limit, 200)))
+
+
+@router.get("/performance/channels")
+def performance_channels(db: DbSession, user: CurrentUser, campaign_id: int | None = None):
+    from app.services.marketing_performance import channel_roi
+    return channel_roi(db, campaign_id=campaign_id)
+
+
+@router.get("/performance/insights")
+def performance_insights(db: DbSession, user: CurrentUser, campaign_id: int | None = None):
+    from app.services.marketing_performance import performance_insights as _ins
+    return _ins(db, campaign_id=campaign_id)
+
+
+# --------------------------------------------------------------------------- tracked (UTM) links
+@router.get("/links")
+def content_links(db: DbSession, user: CurrentUser, campaign_id: int, target: str = "",
+                  base_url: str = "", limit: int = 50):
+    """Deterministic UTM-tracked links for a campaign's publishable content. No data is fabricated."""
+    from app.services.marketing_links import piece_links
+    result = piece_links(db, campaign_id=campaign_id, target=target, base_url=base_url,
+                         limit=max(1, min(limit, 200)))
+    if result.get("error") == "campaign_not_found":
+        raise HTTPException(404, "کمپین یافت نشد")
+    return result
+
+
+@router.get("/links/campaign")
+def campaign_link(db: DbSession, user: CurrentUser, campaign_id: int, target: str = "", base_url: str = ""):
+    from app.services.marketing_links import campaign_link as _cl
+    result = _cl(db, campaign_id=campaign_id, target=target, base_url=base_url)
+    if result.get("error") == "campaign_not_found":
+        raise HTTPException(404, "کمپین یافت نشد")
+    return result
+
+
+# --------------------------------------------------------------------------- idea scoring / auto-queue
+@router.post("/ideas/score")
+def score_ideas(db: DbSession, user: CurrentUser, campaign_id: int | None = None):
+    """Re-order the idea backlog by real demand signals (priority only — no content, no publish)."""
+    _can_write(user)
+    from app.services.marketing_ideas import score_backlog
+    result = score_backlog(db, campaign_id=campaign_id)
+    audit(db, user, "content_ideas_scored", "marketing", campaign_id, result)
+    return result
+
+
+class IdeaAutoQueueIn(BaseModel):
+    n: int = 5
+    campaign_id: int | None = None
+
+
+@router.post("/ideas/auto-queue")
+def auto_queue_ideas(body: IdeaAutoQueueIn, db: DbSession, user: CurrentUser):
+    _can_write(user)
+    from app.services.marketing_ideas import auto_queue_top
+    result = auto_queue_top(db, n=max(1, min(body.n, 50)), campaign_id=body.campaign_id)
+    audit(db, user, "content_ideas_auto_queued", "marketing", body.campaign_id, {"queued": result["count"]})
+    return result
+
+
+# --------------------------------------------------------------------------- review SLA escalation
+@router.post("/health/escalate")
+def escalate_review(db: DbSession, user: CurrentUser, first_days: int = 1, admin_days: int = 3):
+    """Tiered reminder for the approval queue (approvers → admins). Nudges only; never approves."""
+    _can_write(user)
+    from app.services.marketing_health import escalate_review_sla
+    result = escalate_review_sla(db, first_days=max(0, min(first_days, 90)),
+                                 admin_days=max(0, min(admin_days, 180)))
+    audit(db, user, "review_sla_escalated", "marketing", None,
+          {"reminded": result["reminded"], "escalated": result["escalated"]})
+    return result
+
+
 # --------------------------------------------------------------------------- autopilot
 @router.post("/run")
 async def run_marketing(db: DbSession, user: CurrentUser):

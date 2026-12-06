@@ -79,12 +79,13 @@ async def _followup_job() -> None:
 
 
 def _marketing_health_job() -> None:
-    """Nudge the relevant roles about high/critical blockers stalling the marketing line (no auto-fix)."""
-    from app.services.marketing_health import nudge_blockers
+    """Nudge roles about high/critical blockers + tiered review-queue escalation (no auto-fix)."""
+    from app.services.marketing_health import escalate_review_sla, nudge_blockers
 
     db = SessionLocal()
     try:
         nudge_blockers(db, min_severity="high", max_items=4)
+        escalate_review_sla(db)
     except Exception:
         log.exception("marketing health nudge failed")
     finally:

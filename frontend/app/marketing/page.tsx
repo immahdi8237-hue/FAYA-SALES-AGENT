@@ -41,13 +41,17 @@ import {
   type AnglePerf,
   type CalendarSlotRow,
   type CalendarView,
+  type CampaignLinks,
   type CampaignReport,
+  type ChannelRoiRow,
   type ContentIdeaRow,
   type ContentPieceOut,
   type DigestPreview,
   type HealthBlocker,
   type HealthSummary,
   type IdeaList,
+  type PerformanceInsights,
+  type ScoreRow,
   type MarketingCampaignIn,
   type MarketingCampaignOut,
   type MarketingChannelOut,
@@ -1279,6 +1283,8 @@ function ReportsTab() {
       <TimingPanel />
       <SchedulerPanel />
       <DigestPanel />
+      <PerformancePanel campaignId={sel} />
+      <LinksPanel campaigns={data.campaigns} />
     </div>
   );
 }
@@ -1336,6 +1342,32 @@ function IdeasTab() {
     }
   }
 
+  async function rescore() {
+    setBusy(true);
+    try {
+      const r = await api.marketing.scoreIdeas();
+      toast(`${faNum(r.updated.opportunity)} ایده از فرصت، ${faNum(r.updated.keyword)} از کلیدواژه دوباره اولویت‌بندی شد`, "success");
+      ideas.reload();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "امتیازدهی ناموفق بود", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function autoQueue() {
+    setBusy(true);
+    try {
+      const r = await api.marketing.autoQueueIdeas({ n: 5 });
+      toast(r.count ? `${faNum(r.count)} ایدهٔ برتر به صف افزوده شد` : "ایدهٔ جدیدی برای صف‌گذاری نبود", "success");
+      ideas.reload();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "صف‌گذاری ناموفق بود", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (ideas.loading) return <CardSkeleton count={3} />;
   if (ideas.error) return <ErrorState message={ideas.error} onRetry={ideas.reload} />;
   const data: IdeaList = ideas.data ?? { counts: { new: 0, queued: 0, used: 0, dismissed: 0, total: 0 }, ideas: [] };
@@ -1349,7 +1381,13 @@ function IdeasTab() {
         actions={canWrite ? (
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-secondary btn-sm" onClick={scan} disabled={busy}>
-              <RefreshCw size={13} aria-hidden /> {busy ? "در حال اسکن…" : "اسکن منابع"}
+              <RefreshCw size={13} aria-hidden /> {busy ? "در حال پردازش…" : "اسکن منابع"}
+            </button>
+            <button type="button" className="btn-secondary btn-sm" onClick={rescore} disabled={busy}>
+              <BarChart3 size={13} aria-hidden /> امتیازدهی مجدد
+            </button>
+            <button type="button" className="btn-secondary btn-sm" onClick={autoQueue} disabled={busy}>
+              <CalendarClock size={13} aria-hidden /> صف‌گذاری خودکار
             </button>
             <button type="button" className="btn-primary btn-sm" onClick={() => setCreating(true)}>
               <Plus size={13} aria-hidden /> ایده دستی
@@ -1714,6 +1752,18 @@ function HealthPanel({ onDone }: { onDone?: () => void }) {
     } finally { setBusy(false); }
   }
 
+  async function escalate() {
+    setBusy(true);
+    try {
+      const r = await api.marketing.escalateReview({});
+      const bits = [r.reminded ? `${faNum(r.reminded)} یادآوری` : "", r.escalated ? `${faNum(r.escalated)} تشدید به مدیر` : ""].filter(Boolean);
+      toast(bits.length ? `کیف تأیید: قدیمی‌ترین ${faNum(r.oldest_days)} روز — ${bits.join(" و ")}` : "موردی برای تشدید نبود (هیچ محتوای پیر در صف نیست)", "success");
+      health.reload();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "تشدید ناموفق بود", "error");
+    } finally { setBusy(false); }
+  }
+
   if (health.loading) return <CardSkeleton count={1} />;
   if (health.error) return <ErrorState message={health.error} onRetry={health.reload} />;
   const h: HealthSummary = health.data ?? { healthy: true, score: 100, level: "سالم", blocker_count: 0, blockers: [], counts: { awaiting_approval: 0, scheduled: 0, published: 0, active_campaigns: 0, new_ideas: 0 }, generated_at: "" };
@@ -1725,6 +1775,11 @@ function HealthPanel({ onDone }: { onDone?: () => void }) {
       actions={
         <span className="flex items-center gap-2">
           <Badge tone={SCORE_TONE(h.score)}>امتیاز {faNum(h.score)} — {h.level}</Badge>
+          {canWrite && h.counts.awaiting_approval > 0 ? (
+            <button type="button" className="btn-secondary btn-sm" onClick={escalate} disabled={busy}>
+              <Send size={13} aria-hidden /> تشدید صف تأیید
+            </button>
+          ) : null}
           {canWrite && h.blockers.length > 0 ? (
             <button type="button" className="btn-primary btn-sm" onClick={nudge} disabled={busy}>
               <Send size={13} aria-hidden /> {busy ? "در حال ارسال…" : "یادآوری گره‌ها"}
@@ -1757,6 +1812,182 @@ function HealthPanel({ onDone }: { onDone?: () => void }) {
             </li>
           ))}
         </ul>
+      )}
+    </SectionCard>
+  );
+}
+
+// ------------------------------------------------------------------- content/channel performance
+function ScoreTable({ rows, empty }: { rows: ScoreRow[]; empty: string }) {
+  if (!rows.length) return <p className="text-[11px] text-slate-400">{empty}</p>;
+  return (
+    <ul className="space-y-1.5">
+      {rows.map((r, i) => (
+        <li key={`${r.piece_id}-${i}`} className="rounded-lg border border-slate-200 px-3 py-2 text-[11px] dark:border-slate-800">
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate font-bold text-slate-700 dark:text-slate-200">{r.title || `محتوای #${faNum(r.piece_id)}`}</span>
+            <span className="flex shrink-0 items-center gap-1.5">
+              <Badge tone="slate">{CHANNEL_LABEL[r.channel_key] ?? r.channel_key}</Badge>
+              <Badge tone={SCORE_TONE(Math.max(0, Math.min(100, Math.round(r.score / 10))))}>{faNum(r.score)}</Badge>
+            </span>
+          </div>
+          <div className="num mt-1 flex flex-wrap gap-2 text-[10px] text-slate-400">
+            <span>نمایش {faNum(r.impressions)}</span>
+            <span>کلیک {faNum(r.clicks)}</span>
+            <span>تعامل {faNum(r.engagements)}</span>
+            <span>سرنخ {faNum(r.leads)}</span>
+            <span>نرخ کلیک {faNum(r.ctr_pct)}٪</span>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PerformancePanel({ campaignId }: { campaignId: number | null }) {
+  const perf = useApi(() => api.marketing.performanceInsights(campaignId ?? undefined), [campaignId]);
+  if (perf.loading) return <CardSkeleton count={1} />;
+  if (perf.error) return <ErrorState message={perf.error} onRetry={perf.reload} />;
+  const data: PerformanceInsights = perf.data ?? { has_data: false, scored_pieces: 0, unmeasured_published: 0, winners: [], losers: [], channels: [], recommendations: [], generated_at: "" };
+
+  return (
+    <SectionCard
+      title="امتیاز عملکرد محتوا و کانال"
+      description="رتبه‌بندی فقط از متریک‌های واقعیِ ثبت‌شده (نمایش/کلیک/تعامل/سرنخ) ساخته می‌شود؛ محتوای بدون متریک در جدول نمی‌آید و عددی از خود ساخته نمی‌شود."
+    >
+      {!data.has_data ? (
+        <p className="text-[11px] text-slate-500">هنوز متریک واقعی‌ای برای رتبه‌بندی وارد نشده است. از «واردات متریک (CSV)» داده‌ها را ثبت کنید.</p>
+      ) : (
+        <>
+          <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <Stat label="محتوای امتیازگرفته" value={data.scored_pieces} />
+            <Stat label="منتشرشدهٔ بدون متریک" value={data.unmeasured_published} />
+            <Stat label="کانال‌های سنجیده‌شده" value={data.channels.length} />
+          </div>
+          <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div>
+              <h4 className="mb-2 text-xs font-bold text-slate-600 dark:text-slate-300">
+                <Activity size={13} className="ml-1 inline" aria-hidden /> بهترین‌ها
+              </h4>
+              <ScoreTable rows={data.winners} empty="محتوایی با امتیاز مثبت ثبت نشده." />
+            </div>
+            <div>
+              <h4 className="mb-2 text-xs font-bold text-slate-600 dark:text-slate-300">
+                <BarChart3 size={13} className="ml-1 inline" aria-hidden /> ضعیف‌ترین‌ها
+              </h4>
+              <ScoreTable rows={data.losers} empty="محتوای ضعیفی مشخص نشده است." />
+            </div>
+          </div>
+          {data.channels.length > 0 && (
+            <div className="mb-4">
+              <h4 className="mb-2 text-xs font-bold text-slate-600 dark:text-slate-300">بازده کانال‌ها</h4>
+              <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
+                {data.channels.map((c: ChannelRoiRow, i) => (
+                  <li key={`${c.channel_key}-${i}`} className="rounded-lg border border-slate-200 px-3 py-2 text-[11px] dark:border-slate-800">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-700 dark:text-slate-200">{CHANNEL_LABEL[c.channel_key] ?? c.channel_key}</span>
+                      <Badge tone={i === 0 ? "green" : "slate"}>{faNum(c.score)}</Badge>
+                    </div>
+                    <div className="num mt-1 flex flex-wrap gap-2 text-[10px] text-slate-400">
+                      <span>سرنخ {faNum(c.leads)}</span>
+                      <span>تعامل {faNum(c.engagements)}</span>
+                      <span>نرخ کلیک {faNum(c.ctr_pct)}٪</span>
+                      <span>سنجیده {faNum(c.pieces_measured)}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {data.recommendations.length > 0 && (
+            <div>
+              <h4 className="mb-2 text-xs font-bold text-slate-600 dark:text-slate-300">توصیه‌ها</h4>
+              <ul className="space-y-1.5">
+                {data.recommendations.map((r, i) => (
+                  <li key={i} className="flex items-start gap-2 text-[11px]">
+                    <Badge tone={REC_TONE[r.level] ?? "slate"}>{r.level}</Badge>
+                    <span className="text-slate-600 dark:text-slate-300">{r.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </SectionCard>
+  );
+}
+
+// ------------------------------------------------------------------- UTM-tracked links
+function LinksPanel({ campaigns }: { campaigns: Array<{ id: number; name: string }> }) {
+  const { toast } = useToast();
+  const [cid, setCid] = useState<number | null>(campaigns[0]?.id ?? null);
+  const [target, setTarget] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<CampaignLinks | null>(null);
+
+  async function generate() {
+    if (!cid) { toast("ابتدا یک کمپین انتخاب کنید", "error"); return; }
+    setBusy(true);
+    try {
+      const r = await api.marketing.campaignLinks(cid, target.trim());
+      setResult(r);
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "ساخت لینک ناموفق بود", "error");
+    } finally { setBusy(false); }
+  }
+
+  async function copy(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast("لینک کپی شد", "success");
+    } catch {
+      toast("کپی در این مرورگر ممکن نیست؛ لینک را دستی بردارید", "error");
+    }
+  }
+
+  return (
+    <SectionCard
+      title="لینک ردیابی (UTM)"
+      description="UTM فقط از نام کمپین، زاویه و شناسهٔ واقعی محتوا ساخته می‌شود و هیچ‌جا ذخیره یا منتشر نمی‌شود؛ برای چسباندن در بیویو/پست دستی استفاده کنید."
+    >
+      <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+        <Field label="کمپین">
+          <select value={cid ?? ""} onChange={(e) => { setCid(e.target.value ? Number(e.target.value) : null); setResult(null); }}
+            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950">
+            {!campaigns.length && <option value="">کمپینی نیست</option>}
+            {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </Field>
+        <Field label="مسیر مقصد (اختیاری)">
+          <Input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="/services/crm" />
+        </Field>
+        <button type="button" className="btn-primary btn-sm" onClick={generate} disabled={busy || !cid}>
+          <Wand2 size={13} aria-hidden /> {busy ? "در حال ساخت…" : "ساخت لینک‌ها"}
+        </button>
+      </div>
+      {result && (
+        result.links.length ? (
+          <div className="space-y-1.5">
+            <p className="num text-[10px] text-slate-400">پایه: {result.base} · کمپین: {result.campaign_name}</p>
+            <ul className="space-y-1.5">
+              {result.links.map((l, i) => (
+                <li key={`${l.piece_id}-${i}`} className="rounded-lg border border-slate-200 px-3 py-2 text-[11px] dark:border-slate-800">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-bold text-slate-700 dark:text-slate-200">{l.title || `محتوای #${faNum(l.piece_id)}`}</span>
+                    <Badge tone="slate">{CHANNEL_LABEL[l.channel_key] ?? l.channel_key}</Badge>
+                  </div>
+                  <div className="mt-1 flex items-center gap-2">
+                    <code dir="ltr" className="num min-w-0 flex-1 truncate rounded bg-slate-50 px-2 py-1 text-[10px] text-slate-500 dark:bg-slate-900">{l.url}</code>
+                    <button type="button" className="btn-ghost btn-sm shrink-0" onClick={() => copy(l.url)} aria-label="کپی لینک">
+                      <Send size={12} aria-hidden /> کپی
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : <p className="text-[11px] text-slate-500">برای این کمپین محتوایی در وضعیت تأیید/زمان‌بندی/منتشرشده نبود.</p>
       )}
     </SectionCard>
   );
