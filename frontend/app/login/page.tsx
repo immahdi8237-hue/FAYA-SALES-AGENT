@@ -138,15 +138,16 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden p-4" dir="rtl">
-      {/* 3D faded gradient backdrop */}
-      <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-br from-indigo-50 via-white to-violet-100 dark:from-[#070b16] dark:via-[#0b1220] dark:to-[#160f2e]" />
-      <div aria-hidden className="absolute -top-32 right-[-10%] -z-10 h-[42rem] w-[42rem] rounded-full bg-indigo-400/30 blur-[120px] dark:bg-indigo-700/25" />
-      <div aria-hidden className="absolute bottom-[-18%] left-[-12%] -z-10 h-[40rem] w-[40rem] rounded-full bg-violet-400/30 blur-[120px] dark:bg-fuchsia-700/20" />
-      <div aria-hidden className="absolute left-1/2 top-1/2 -z-10 h-[26rem] w-[26rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-sky-300/20 blur-[100px] dark:bg-sky-800/15" />
-      {/* subtle perspective grid for the 3D feel */}
-      <div aria-hidden className="absolute inset-0 -z-10 opacity-[0.06] dark:opacity-[0.1]"
-        style={{ backgroundImage: "linear-gradient(120deg, transparent 0, transparent 49%, rgba(99,102,241,0.9) 50%, transparent 51%), linear-gradient(60deg, transparent 0, transparent 49%, rgba(139,92,246,0.9) 50%, transparent 51%)", backgroundSize: "60px 60px", transform: "perspective(800px) rotateX(38deg) scale(1.6)", transformOrigin: "center" }} />
+    <main className="relative flex min-h-[100dvh] w-full items-center justify-center px-4 py-6" dir="rtl">
+      {/* 3D faded gradient backdrop (isolated + clipped so it never affects layout or scroll) */}
+      <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+        <div className="absolute inset-0 bg-gradient-to-br from-indigo-50 via-white to-violet-100 dark:from-[#070b16] dark:via-[#0b1220] dark:to-[#160f2e]" />
+        <div className="absolute -top-32 right-[-10%] h-[42rem] w-[42rem] rounded-full bg-indigo-400/30 blur-[120px] dark:bg-indigo-700/25" />
+        <div className="absolute bottom-[-18%] left-[-12%] h-[40rem] w-[40rem] rounded-full bg-violet-400/30 blur-[120px] dark:bg-fuchsia-700/20" />
+        <div className="absolute left-1/2 top-1/2 h-[26rem] w-[26rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-sky-300/20 blur-[100px] dark:bg-sky-800/15" />
+        <div className="absolute inset-0 opacity-[0.06] dark:opacity-[0.1]"
+          style={{ backgroundImage: "linear-gradient(120deg, transparent 0, transparent 49%, rgba(99,102,241,0.9) 50%, transparent 51%), linear-gradient(60deg, transparent 0, transparent 49%, rgba(139,92,246,0.9) 50%, transparent 51%)", backgroundSize: "60px 60px", transform: "perspective(800px) rotateX(38deg) scale(1.6)", transformOrigin: "center" }} />
+      </div>
 
       <div className="grid w-full max-w-5xl overflow-hidden rounded-3xl border border-white/40 bg-white/70 shadow-2xl shadow-indigo-900/20 backdrop-blur-xl dark:border-white/10 dark:bg-slate-900/55 lg:grid-cols-2">
         {/* Branding column (right in RTL) */}
@@ -173,16 +174,16 @@ export default function LoginPage() {
         </section>
 
         {/* Form column (left in RTL) */}
-        <section className="p-7 sm:p-9">
+        <section className="p-5 sm:p-8">
           {/* mobile brand header */}
-          <div className="mb-6 flex flex-col items-center gap-2 text-center lg:hidden">
+          <div className="mb-5 flex flex-col items-center gap-2 text-center lg:hidden">
             <BrandLogo className="h-16 w-16 rounded-2xl shadow-lg shadow-slate-900/10" rounded="rounded-2xl" />
             <h1 className="text-lg font-extrabold text-slate-800 dark:text-slate-100">{branding.login_title}</h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">{branding.login_tagline}</p>
           </div>
 
           {/* mode tabs */}
-          <div className="mb-6 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold dark:bg-slate-800/70">
+          <div className="mb-5 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold dark:bg-slate-800/70">
             {([
               { k: "login", label: "ورود" },
               { k: "register", label: "ثبت‌نام" },
@@ -206,7 +207,7 @@ export default function LoginPage() {
           <h2 className="mb-1 text-lg font-bold text-slate-800 dark:text-slate-100">
             {mode === "login" ? "ورود به سامانه" : mode === "register" ? "ساخت حساب کاربری" : "بازیابی رمز عبور"}
           </h2>
-          <p className="mb-5 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">
             {mode === "login"
               ? "با نام کاربری و رمز عبور خود وارد شوید."
               : mode === "register"
