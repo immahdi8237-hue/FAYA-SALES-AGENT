@@ -118,7 +118,10 @@ def _hashtags(channel_key: str, category: str) -> list[str]:
     spec = CHANNEL_SPECS.get(channel_key, CHANNEL_SPECS["telegram_channel"])
     if not spec["hashtags"]:
         return []
-    tags = HASHTAG_BASE + HASHTAG_BY_CATEGORY.get(category, [])
+    tags: list[str] = []
+    for t in HASHTAG_BASE + HASHTAG_BY_CATEGORY.get(category, []):
+        if t not in tags:
+            tags.append(t)
     return tags[:5]
 
 
@@ -157,6 +160,12 @@ def generate_piece(campaign: dict, channel_key: str, angle: str, index: int) -> 
     cta = campaign.get("cta") or "برای مشاورهٔ رایگان اولیه با فایاتک در ارتباط باشید."
     if angle == "case" and not campaign.get("has_case"):
         angle = "offer"  # never fabricate a case study
+
+    # Instagram hides everything after ~125 chars, so the hook line goes first; and since captions
+    # are not clickable, the reader is pointed at the bio (the tracked link lives there).
+    if channel_key == "instagram":
+        body = f"{title}\n\n{body}"
+        body = f"{body}\n🔗 لینک در بیو"
 
     # fit channel char budget at a word boundary
     if len(body) > spec["max_chars"]:

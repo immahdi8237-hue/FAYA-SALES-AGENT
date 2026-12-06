@@ -1061,6 +1061,64 @@ export interface PostingWindow {
   weight: number;
 }
 
+export interface PublishPackCheck {
+  label: string;
+  ok: boolean;
+  kind: "auto" | "manual";
+  hint: string;
+}
+
+export interface PublishPackMedia {
+  label: string;
+  ratio: string;
+  px: string;
+  note: string;
+}
+
+export interface PublishPack {
+  piece_id: number;
+  channel_key: string;
+  channel: string;
+  surface: string;
+  status: string;
+  angle: string;
+  limits: {
+    caption_hard: number;
+    caption_target: number;
+    min_chars: number;
+    hook_limit: number;
+    hashtag_min: number;
+    hashtag_max: number;
+    hashtag_recommend: number;
+    emoji: string;
+  };
+  counts: {
+    body_chars: number;
+    caption_chars: number;
+    hashtags: number;
+    hook_chars: number;
+    over_target: boolean;
+    over_hard: boolean;
+  };
+  caption: string;
+  hashtags_line: string;
+  copy_text: string;
+  first_comment: string;
+  link: { url: string; utm: Record<string, string> };
+  media: PublishPackMedia[];
+  alt_text: string;
+  hook_variants: string[];
+  checklist: PublishPackCheck[];
+  auto_ready: boolean;
+  open_auto_issues: string[];
+  manual_steps: string[];
+  best_time: PostingWindow | null;
+  best_time_note: string;
+  seo: Record<string, string>;
+  email: Record<string, string | number>;
+  link_note: string;
+}
+
 export interface TimingInsights {
   has_data: boolean;
   timezone: string;
@@ -1696,6 +1754,8 @@ export const api = {
       }),
     publishContent: (id: number) =>
       request<DistributionOut>(`/marketing/content/${id}/publish`, { method: "POST" }),
+    publishPack: (id: number, target = "") =>
+      request<PublishPack>(`/marketing/content/${id}/publish-pack`, { query: { target } }),
 
     // nurture
     listNurtures: () => request<NurtureSequenceOut[]>("/marketing/nurtures"),

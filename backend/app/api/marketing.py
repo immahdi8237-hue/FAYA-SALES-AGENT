@@ -438,6 +438,17 @@ async def publish(piece_id: int, db: DbSession, user: CurrentUser):
             "error_detail": dist.error_detail, "content_status": p.status}
 
 
+@router.get("/content/{piece_id}/publish-pack")
+def content_publish_pack(piece_id: int, db: DbSession, user: CurrentUser, target: str = ""):
+    """Channel mechanics for posting one piece: copy-ready caption, limits, media specs, alt text,
+    tracked link, best measured slot and a readiness checklist. Read-only derivation."""
+    p = db.get(ContentPiece, piece_id)
+    if not p:
+        raise HTTPException(404, "محتوا یافت نشد")
+    from app.services.marketing_publish_pack import build_pack
+    return build_pack(db, p, target=target)
+
+
 # --------------------------------------------------------------------------- nurture
 def _seq_out(db, s: NurtureSequence) -> dict:
     enrolling = db.scalar(select(func.count()).select_from(NurtureEnrollment)

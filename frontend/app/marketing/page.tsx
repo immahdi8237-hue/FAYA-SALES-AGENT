@@ -3,15 +3,19 @@
 import { useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   BarChart3,
   CalendarClock,
   CalendarDays,
   CalendarPlus,
   Check,
   Clock,
+  Copy,
+  Image as ImageIcon,
   Lightbulb,
   Mail,
   Megaphone,
+  Package,
   Pencil,
   Play,
   Plus,
@@ -51,6 +55,7 @@ import {
   type HealthSummary,
   type IdeaList,
   type PerformanceInsights,
+  type PublishPack,
   type ScoreRow,
   type MarketingCampaignIn,
   type MarketingCampaignOut,
@@ -611,6 +616,7 @@ function ContentDetailModal({
         {piece.validation && !!Object.keys(piece.validation).length && (
           <pre className="overflow-auto rounded-lg bg-slate-50 p-2 text-[10px] text-slate-500 dark:bg-slate-900">{JSON.stringify(piece.validation, null, 2)}</pre>
         )}
+        <PublishPackPanel piece={piece} />
         {canApprove && piece.status === "approved" && (
           <div className="flex items-end gap-2">
             <Field label="زمان‌بندی انتشار (مثلاً 2026-12-10T10:00)">
@@ -657,6 +663,193 @@ function ContentDetailModal({
         )}
       </div>
     </Modal>
+  );
+}
+
+function PackCopyBlock({ label, text, mono }: { label: string; text: string; mono?: boolean }) {
+  const { toast } = useToast();
+  if (!text) return null;
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(`${label} کپی شد`, "success");
+    } catch {
+      toast("کپی در این مرورگر مجاز نیست؛ متن را دستی انتخاب کنید", "error");
+    }
+  }
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">{label}</span>
+        <button type="button" className="btn-secondary btn-sm" onClick={copy}>
+          <Copy size={12} aria-hidden /> کپی
+        </button>
+      </div>
+      <pre className={`max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-2 text-[11px] leading-6 text-slate-700 dark:bg-slate-900 dark:text-slate-200 ${mono ? "font-mono" : "font-body"}`} dir="auto">
+        {text}
+      </pre>
+    </div>
+  );
+}
+
+function PublishPackPanel({ piece }: { piece: ContentPieceOut }) {
+  const [pack, setPack] = useState<PublishPack | null>(null);
+  const [targetDraft, setTargetDraft] = useState("");
+  const [target, setTarget] = useState("");
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  async function load(applied = target) {
+    setBusy(true);
+    setErr("");
+    try {
+      setPack(await api.marketing.publishPack(piece.id, applied));
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.detail : "ساخت پک انتشار ناموفق بود");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="btn-secondary btn-sm" disabled={busy}
+          onClick={() => { const next = !open; setOpen(next); if (next && !pack) load(); }}>
+          <Package size={13} aria-hidden /> {pack ? "بستن/بازخوانی پک انتشار" : "پک انتشار اینستاگرام/کانال"}
+        </button>
+        {pack && (
+          <Badge tone={pack.auto_ready ? "green" : "amber"}>
+            {pack.auto_ready ? "بررسی‌های خودکار سبز" : `${faNum(pack.open_auto_issues.length)} مورد خودکار باقی مانده`}
+          </Badge>
+        )}
+        {pack && <Badge tone="slate">{pack.channel}</Badge>}
+        {pack && <Badge tone={pack.counts.over_hard ? "red" : pack.counts.over_target ? "amber" : "sky"}>
+          کپشن {faNum(pack.counts.caption_chars)}/{faNum(pack.limits.caption_hard)}
+        </Badge>}
+      </div>
+      {busy && <p className="mt-2 text-[11px] text-slate-500">در حال ساخت پک…</p>}
+      {err && <p className="mt-2 text-[11px] text-rose-600">{err}</p>}
+      {!open && !pack && (
+        <p className="mt-1 text-[11px] text-slate-500">
+          سقف نویسه، تعداد هشتگ، ابعاد تصویر، متن جایگزین و لینک ردیابی‌شدهٔ همین کانال را یک‌جا آماده می‌کند.
+        </p>
+      )}
+      {open && pack && (
+        <div className="mt-3 space-y-3">
+          <p className="text-[11px] text-slate-500">
+            پک از متن ذخیره‌شدهٔ همین محتوا ساخته می‌شود؛ اگر چیزی را در بالا ویرایش کردید، ابتدا «تأیید با ویرایش» را بزنید و دوباره بازخوانی کنید.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div className="rounded-lg border border-slate-200 p-2 text-[11px] dark:border-slate-700">
+              <p className="mb-1 font-bold text-slate-600 dark:text-slate-300">محدودیت‌های کانال</p>
+              <p>قلاب قابل‌مشاهده: حداکثر {faNum(pack.limits.hook_limit)} نویسه ( فعلی {faNum(pack.counts.hook_chars)} )</p>
+              <p>هشتگ: {faNum(pack.counts.hashtags)} — بازهٔ {faNum(pack.limits.hashtag_min)} تا {faNum(pack.limits.hashtag_max)} (پیشنهاد {faNum(pack.limits.hashtag_recommend)})</p>
+              <p>بودجهٔ پیشنهادی متن: {faNum(pack.limits.caption_target)} نویسه</p>
+              <p>ایموجی: {pack.limits.emoji}</p>
+            </div>
+            <div className="rounded-lg border border-slate-200 p-2 text-[11px] dark:border-slate-700">
+              <p className="mb-1 font-bold text-slate-600 dark:text-slate-300">زمان و لینک</p>
+              <p className="mb-1">{pack.best_time_note}</p>
+              <p className="text-slate-500">{pack.link_note}</p>
+              {pack.best_time && (
+                <p className="mt-1 text-slate-600 dark:text-slate-300">
+                  <Clock size={11} className="ml-1 inline" aria-hidden />
+                  {pack.best_time.weekday_fa} {pack.best_time.hour_label} — {faNum(pack.best_time.pieces)} انتشار با {faNum(pack.best_time.engagements)} تعامل واقعی
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-1 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+              <ImageIcon size={12} className="ml-1 inline" aria-hidden /> قالب‌های تصویر/ویدیو
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {pack.media.map((m) => (
+                <span key={m.label} className="rounded-lg bg-slate-100 px-2 py-1 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  {m.label}: {m.px} ({m.ratio}) — {m.note}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <PackCopyBlock label="کپشن آماده (بدنه + CTA)" text={pack.caption} />
+            {!!pack.hashtags_line && <PackCopyBlock label="خط هشتگ‌ها" text={pack.hashtags_line} />}
+            <PackCopyBlock label="متن کامل برای کپی یک‌جا" text={pack.copy_text} />
+            {!!pack.link.url && <PackCopyBlock label="لینک ردیابی‌شده" text={pack.link.url} mono />}
+            {!!pack.first_comment && <PackCopyBlock label="کامنت اول (لینک)" text={pack.first_comment} mono />}
+            {!!pack.alt_text && <PackCopyBlock label="متن جایگزین تصویر (alt)" text={pack.alt_text} />}
+          </div>
+
+          {!!pack.hook_variants.length && (
+            <div>
+              <p className="mb-1 text-[11px] font-bold text-slate-600 dark:text-slate-300">قلاب‌های پیشنهادی برای اسلاید/فریم اول</p>
+              <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+                {pack.hook_variants.map((h) => <li key={h} className="rounded-lg bg-slate-50 px-2 py-1 dark:bg-slate-900">{h}</li>)}
+              </ul>
+            </div>
+          )}
+
+          {(Object.keys(pack.seo).length > 0 || Object.keys(pack.email).length > 0) && (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {Object.keys(pack.seo).length > 0 && (
+                <div className="rounded-lg border border-slate-200 p-2 text-[11px] dark:border-slate-700">
+                  <p className="mb-1 font-bold text-slate-600 dark:text-slate-300">سئو</p>
+                  <p>عنوان: {pack.seo.title}</p>
+                  <p>اسلاگ: <span className="font-mono">{pack.seo.slug}</span></p>
+                  <p>توضیح متا: {pack.seo.meta_description}</p>
+                </div>
+              )}
+              {Object.keys(pack.email).length > 0 && (
+                <div className="rounded-lg border border-slate-200 p-2 text-[11px] dark:border-slate-700">
+                  <p className="mb-1 font-bold text-slate-600 dark:text-slate-300">ایمیل</p>
+                  <p>موضوع ({faNum(Number(pack.email.subject_chars || 0))} نویسه): {String(pack.email.subject || "")}</p>
+                  <p>پیش‌نمایش: {String(pack.email.preheader || "")}</p>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div>
+            <p className="mb-1 text-[11px] font-bold text-slate-600 dark:text-slate-300">چک‌لیست آمادگی</p>
+            <ul className="space-y-1">
+              {pack.checklist.map((c) => (
+                <li key={c.label} className="flex items-start gap-2 text-[11px]">
+                  {c.ok ? (
+                    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"><Check size={11} aria-hidden /></span>
+                  ) : (
+                    <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${c.kind === "manual" ? "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300" : "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"}`}>
+                      {c.kind === "manual" ? <Package size={10} aria-hidden /> : <AlertTriangle size={10} aria-hidden />}
+                    </span>
+                  )}
+                  <span className="text-slate-700 dark:text-slate-200">
+                    {c.label}
+                    {c.kind === "manual" && <span className="mr-1 text-[10px] text-slate-400">(دستی)</span>}
+                    {!!c.hint && <span className="mr-1 text-[10px] text-slate-500">{c.hint}</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="flex items-end gap-2">
+            <Field label="صفحهٔ مقصد لینک ردیابی (اختیاری)">
+              <Input value={targetDraft} onChange={(e) => setTargetDraft(e.target.value)} placeholder="https://faya.example/services" dir="ltr" />
+            </Field>
+            <button type="button" className="btn-secondary btn-sm" disabled={busy}
+              onClick={() => { setTarget(targetDraft.trim()); load(targetDraft.trim()); }}>
+              اعمال لینک
+            </button>
+            <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => load()}>
+              <RefreshCw size={12} aria-hidden /> بازخوانی
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
