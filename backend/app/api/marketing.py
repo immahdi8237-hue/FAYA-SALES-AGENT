@@ -803,6 +803,49 @@ def cancel_calendar_slot(slot_id: int, db: DbSession, user: CurrentUser):
     return {"ok": True}
 
 
+# --------------------------------------------------------------------------- timing-aware scheduler
+class SchedulerPlanIn(BaseModel):
+    campaign_id: int | None = None
+    channel_key: str = ""
+    from_dt: str | None = None
+    horizon_days: int = 21
+    min_pieces: int = 1
+    limit: int = 20
+
+
+@router.get("/scheduler/status")
+def scheduler_status(db: DbSession, user: CurrentUser):
+    from app.services.marketing_scheduler import scheduler_status as _status
+    return _status(db)
+
+
+@router.get("/scheduler/preview")
+def scheduler_preview(db: DbSession, user: CurrentUser, campaign_id: int | None = None,
+                      channel_key: str = "", horizon_days: int = 21, min_pieces: int = 1, limit: int = 20):
+    """Dry run: optimal slots approved-but-unscheduled content *would* get. Changes nothing."""
+    from app.services.marketing_scheduler import preview_schedule
+    return preview_schedule(db, campaign_id=campaign_id, channel_key=channel_key or None,
+                            horizon_days=max(1, min(horizon_days, 120)),
+                            min_pieces=max(1, min(min_pieces, 20)), limit=max(1, min(limit, 50)))
+
+
+@router.post("/scheduler/plan")
+def scheduler_plan(body: SchedulerPlanIn, db: DbSession, user: CurrentUser):
+    """Schedule approved content at measured best-time windows. Never approves or publishes —
+    the human-approval gate and the channel-verification gate remain authoritative."""
+    _can_write(user)
+    from app.services.marketing_scheduler import schedule_approved_queue
+    from app.services.normalization import parse_any_date
+    result = schedule_approved_queue(
+        db, campaign_id=body.campaign_id, channel_key=body.channel_key or None,
+        from_dt=parse_any_date(body.from_dt), horizon_days=max(1, min(body.horizon_days, 120)),
+        min_pieces=max(1, min(body.min_pieces, 20)), limit=max(1, min(body.limit, 50)),
+        actor_id=getattr(user, "id", None))
+    audit(db, user, "scheduler_planned", "marketing", body.campaign_id,
+          {"scheduled": result["scheduled"], "basis": result["basis_counts"]})
+    return result
+
+
 # --------------------------------------------------------------------------- autopilot
 @router.post("/run")
 async def run_marketing(db: DbSession, user: CurrentUser):

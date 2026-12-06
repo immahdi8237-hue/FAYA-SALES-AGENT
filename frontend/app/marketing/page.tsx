@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   BarChart3,
+  CalendarClock,
   CalendarDays,
   CalendarPlus,
   Check,
@@ -19,6 +20,7 @@ import {
   Shuffle,
   Trash2,
   Upload,
+  Wand2,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -49,6 +51,8 @@ import {
   type MetricImportResult,
   type NurtureSequenceOut,
   type ReportsSummary,
+  type SchedulerPreview,
+  type SchedulerStatus,
   type TimingInsights,
 } from "@/lib/api";
 import { faNum } from "@/lib/format";
@@ -1269,6 +1273,7 @@ function ReportsTab() {
       )}
 
       <TimingPanel />
+      <SchedulerPanel />
       <DigestPanel />
     </div>
   );
@@ -1600,6 +1605,82 @@ function DigestPanel() {
       <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-[11px] leading-6 text-slate-600 dark:bg-slate-900 dark:text-slate-300" dir="rtl">
         {data.body}
       </pre>
+    </SectionCard>
+  );
+}
+
+// ------------------------------------------------------------------- timing-aware scheduler
+function SchedulerPanel() {
+  const { toast } = useToast();
+  const { isSalesManager, isAdmin } = useAuth();
+  const canWrite = isSalesManager || isAdmin;
+  const status = useApi(() => api.marketing.schedulerStatus(), []);
+  const preview = useApi(() => api.marketing.schedulerPreview({ horizon_days: 21, limit: 30 }), []);
+  const [busy, setBusy] = useState(false);
+
+  async function applyPlan() {
+    setBusy(true);
+    try {
+      const r = await api.marketing.schedulerPlan({ horizon_days: 21, limit: 30 });
+      toast(`زمان‌بندی ${faNum(r.scheduled)} محتوای تأییدشده اعمال شد`, "success");
+      preview.reload();
+      status.reload();
+    } catch (err) {
+      toast(err instanceof ApiError ? err.detail : "زمان‌بندی ناموفق بود", "error");
+    } finally { setBusy(false); }
+  }
+
+  if (status.loading || preview.loading) return <CardSkeleton count={1} />;
+  if (status.error || preview.error) return <ErrorState message={status.error || preview.error || ""} onRetry={preview.reload} />;
+  const st: SchedulerStatus = status.data ?? { pending_count: 0, pending: [], channels: [], has_timing_data: false, timezone: "" };
+  const pv: SchedulerPreview = preview.data ?? { from: "", to: "", timezone: "", counts: { proposed: 0, beyond_horizon: 0 }, items: [] };
+  const proposed = pv.items.filter((it) => it.status === "proposed");
+
+  return (
+    <SectionCard
+      title="زمان‌بندی هوشمند انتشار"
+      description="محتوای تأییدشده را روی پنجره‌های زمانیِ واقعی (و در نبود داده، یک پیش‌فرض خنثی) زمان‌بندی می‌کند. این‌جا هیچ محتوایی تأیید یا منتشر نمی‌شود؛ درگاه تأیید انسانی و درگاه راستی‌آزمایی کانال دست‌نخورده می‌مانند."
+      actions={canWrite ? (
+        <button type="button" className="btn-primary btn-sm" onClick={applyPlan} disabled={busy || proposed.length === 0}>
+          <Wand2 size={13} aria-hidden /> {busy ? "در حال اعمال…" : "اعمال زمان‌بندی"}
+        </button>
+      ) : undefined}
+    >
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+        <Badge tone="sky">{faNum(st.pending_count)} محتوای تأییدشده در انتظار زمان‌بندی</Badge>
+        <Badge tone={st.has_timing_data ? "green" : "amber"}>
+          {st.has_timing_data ? "پنجرهٔ زمانی واقعی در دسترس" : "بدون دادهٔ زمانی → پیش‌فرض خنثی"}
+        </Badge>
+        {pv.timezone ? <span className="num">منطقه زمانی: {pv.timezone}</span> : null}
+      </div>
+      {proposed.length === 0 ? (
+        <p className="text-[11px] text-slate-500">محتوای تأییدشده‌ای که هنوز زمان‌بندی نشده باشد وجود ندارد.</p>
+      ) : (
+        <ul className="grid grid-cols-1 gap-2 md:grid-cols-2">
+          {proposed.map((it) => (
+            <li key={it.piece_id} className="rounded-lg border border-slate-200 px-3 py-2 text-[11px] dark:border-slate-800">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate font-bold text-slate-700 dark:text-slate-200">{it.title}</span>
+                <Badge tone={it.basis === "timing" ? "green" : "slate"}>
+                  {it.basis === "timing" ? "بر پایهٔ داده" : "پیش‌فرض"}
+                </Badge>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-300">
+                <span className="inline-flex items-center gap-1">
+                  <CalendarClock size={12} aria-hidden />
+                  {it.window ? `${it.window.weekday_fa} — ${it.window.hour_label}` : (it.when ? new Date(it.when).toLocaleString("fa-IR") : "")}
+                </span>
+                <Badge tone="violet">{CHANNEL_LABEL[it.channel_key] ?? it.channel_key}</Badge>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {pv.counts.beyond_horizon > 0 ? (
+        <p className="mt-2 text-[10px] text-slate-400">
+          {faNum(pv.counts.beyond_horizon)} مورد بیرون از افق زمانی بودند و زمان‌بندی نشدند (صبر می‌کنند تا اسلات مناسب‌تر).
+        </p>
+      ) : null}
     </SectionCard>
   );
 }

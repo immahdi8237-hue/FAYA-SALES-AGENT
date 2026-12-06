@@ -78,6 +78,20 @@ async def _followup_job() -> None:
         db.close()
 
 
+def _marketing_schedule_job() -> None:
+    """Place already-approved content into its measured best-time slots. Never approves or
+    publishes — distribution's channel-verification gate stays authoritative."""
+    from app.services.marketing_scheduler import schedule_approved_queue
+
+    db = SessionLocal()
+    try:
+        schedule_approved_queue(db, horizon_days=14, limit=30)
+    except Exception:
+        log.exception("marketing auto-scheduler failed")
+    finally:
+        db.close()
+
+
 def _weekly_digest_job() -> None:
     """Send the honest weekly marketing recap to the sales-manager and admin roles."""
     from app.services.marketing_digest import send_weekly_digest
@@ -159,6 +173,10 @@ def start_scheduler() -> AsyncIOScheduler | None:
     # weekly marketing digest — Saturday 09:00 (operating time zone Asia/Tehran)
     _scheduler.add_job(_weekly_digest_job, CronTrigger(day_of_week="sat", hour=9, minute=0),
                        id="weekly_marketing_digest", replace_existing=True, name="خلاصهٔ هفتگی بازاریابی")
+    # daily timing-aware auto-scheduler for approved content (no auto-publish)
+    _scheduler.add_job(_marketing_schedule_job, CronTrigger(hour=10, minute=15),
+                       id="marketing_auto_scheduler", replace_existing=True,
+                       name="زمان‌بندی هوشمند محتوای تأییدشده")
 
     _scheduler.start()
     log.info("scheduler started with %d jobs", len(_scheduler.get_jobs()))

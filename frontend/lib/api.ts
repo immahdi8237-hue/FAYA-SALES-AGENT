@@ -974,6 +974,41 @@ export interface DigestSendResult extends DigestPreview {
   preview: string;
 }
 
+export interface SchedulerItem {
+  piece_id: number;
+  title: string;
+  campaign_id: number | null;
+  channel_key: string;
+  status: "proposed" | "beyond_horizon";
+  when: string | null;
+  basis: "timing" | "fallback";
+  window?: PostingWindow;
+}
+
+export interface SchedulerPreview {
+  from: string;
+  to: string;
+  timezone: string;
+  counts: { proposed: number; beyond_horizon: number };
+  items: SchedulerItem[];
+}
+
+export interface SchedulerPlanResult {
+  scheduled: number;
+  skipped_beyond_horizon: number;
+  errors: number;
+  scheduled_ids: number[];
+  basis_counts: { timing: number; fallback: number };
+}
+
+export interface SchedulerStatus {
+  pending_count: number;
+  pending: Array<{ piece_id: number; title: string; campaign_id: number | null; campaign_name: string; channel_key: string; has_window: boolean }>;
+  channels: Array<{ channel_key: string; best: PostingWindow }>;
+  has_timing_data: boolean;
+  timezone: string;
+}
+
 export interface NurtureSequenceOut {
   id: number;
   name: string;
@@ -1345,6 +1380,11 @@ export const api = {
     digestPreview: (days = 7) => request<DigestPreview>("/marketing/digest/preview", { query: { days } }),
     sendDigest: (days = 7) =>
       request<DigestSendResult>("/marketing/digest/send", { query: { days }, method: "POST" }),
+    schedulerStatus: () => request<SchedulerStatus>("/marketing/scheduler/status"),
+    schedulerPreview: (params: { campaign_id?: number; channel_key?: string; horizon_days?: number; min_pieces?: number; limit?: number } = {}) =>
+      request<SchedulerPreview>("/marketing/scheduler/preview", { query: params as Record<string, string | number> }),
+    schedulerPlan: (body: { campaign_id?: number; channel_key?: string; from_dt?: string; horizon_days?: number; min_pieces?: number; limit?: number } = {}) =>
+      request<SchedulerPlanResult>("/marketing/scheduler/plan", { method: "POST", body }),
 
     run: () => request<{ started: boolean; message: string }>("/marketing/run", { method: "POST" }),
   },
