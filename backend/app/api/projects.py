@@ -6,12 +6,15 @@ RBAC: read needs `projects:read`; create/update/advance need `projects:write`; a
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from app.core.deps import CurrentUser, DbSession, audit, has_permission, require_admin
-from app.db.models import Customer, Opportunity, Proposal, Project, User
+from app.db.models import AgentTask, Customer, Opportunity, Proposal, Project, User
+from app.services.notifications import notify_role
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -71,6 +74,11 @@ class AdvanceIn(BaseModel):
     to: str | None = None  # next stage by default; or an explicit target status
 
 
+class DeliverIn(BaseModel):
+    message: str = ""
+    agent_task_id: int | None = None
+
+
 def _require_read(user: User) -> None:
     if not has_permission(user, "projects:read"):
         raise HTTPException(403, "شما دسترسی لازم را ندارید")
@@ -111,6 +119,13 @@ def _full_out(db, p: Project) -> dict:
         "customer_id": p.customer_id,
         "customer_name": (customer.name if customer else ""),
         "owner": {"id": owner.id, "name": owner.full_name or owner.username} if owner else None,
+        "delivered_at": p.delivered_at.isoformat() if p.delivered_at else None,
+        "delivery_note": p.delivery_note,
+        "delivery_task_id": p.delivery_task_id,
+        "completed_task_count": db.scalar(
+            select(func.count(AgentTask.id)).where(
+                AgentTask.project_id == p.id, AgentTask.status == "completed")
+        ) or 0,
         "created_at": p.created_at.isoformat() if p.created_at else None,
         "updated_at": p.updated_at.isoformat() if p.updated_at else None,
     }
@@ -236,6 +251,46 @@ def advance_project(project_id: int, body: AdvanceIn, db: DbSession, user: Curre
     db.commit()
     db.refresh(p)
     audit(db, user, "project_advanced", "project", p.id, {"from": prev, "to": target})
+    return _full_out(db, p)
+
+
+@router.post("/{project_id}/deliver")
+def deliver_to_client(project_id: int, body: DeliverIn, db: DbSession, user: CurrentUser):
+    """Record the human-gated hand-off of finished work to the customer and mark the project delivered.
+    The project must already be at the review stage; if an agent task is named it must be completed."""
+    _require_write(user)
+    p = db.get(Project, project_id)
+    if not p:
+        raise HTTPException(404, "پروژه یافت نشد")
+    if p.status == "delivered":
+        raise HTTPException(409, "این پروژه پیش‌تر تحویل داده شده است")
+    if p.status != "in_review":
+        raise HTTPException(409, "فقط پروژه در مرحلهٔ بازبینی قابل تحویل به مشتری است")
+
+    if body.agent_task_id is not None:
+        t = db.get(AgentTask, body.agent_task_id)
+        if not t or t.project_id != p.id:
+            raise HTTPException(404, "تسک مربوط به این پروژه یافت نشد")
+        if t.status != "completed":
+            raise HTTPException(409, "خروجی این تسک هنوز در بازبینی نهایی نشده است")
+        task_id = t.id
+    else:
+        task_id = db.scalar(
+            select(AgentTask.id).where(AgentTask.project_id == p.id, AgentTask.status == "completed")
+            .order_by(AgentTask.id.desc()).limit(1)
+        )
+
+    p.status = "delivered"
+    p.delivered_at = datetime.now(timezone.utc)
+    p.delivery_note = body.message.strip()
+    p.delivery_task_id = task_id
+    db.commit()
+    db.refresh(p)
+    audit(db, user, "project_delivered", "project", p.id,
+          {"code": p.code, "agent_task_id": task_id})
+    notify_role(db, "sales_manager", "proposal_submitted",
+                "پروژه به مشتری تحویل شد",
+                f"«{p.title}» ({p.code}) تحویل نهایی شد.", link="/projects", urgency="normal")
     return _full_out(db, p)
 
 

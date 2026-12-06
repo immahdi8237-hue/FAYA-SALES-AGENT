@@ -9,10 +9,13 @@ import {
   CheckCircle2,
   Circle,
   FolderKanban,
+  Play,
   Plus,
   Send,
   ShieldAlert,
   Trash2,
+  Undo2,
+  Upload,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -26,7 +29,7 @@ import { Field, Input, Select, Textarea } from "@/components/Field";
 import { useToast } from "@/components/Toast";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
-import { api, type AgentTask, type ProjectDetail, type ProjectSummary } from "@/lib/api";
+import { api, type AgentOutput, type AgentTask, type ProjectDetail, type ProjectSummary } from "@/lib/api";
 import { faNum, formatDateTime, formatIRR } from "@/lib/format";
 import {
   AGENT_TASK_STATUS_LABELS,
@@ -323,6 +326,8 @@ function ProjectDetailModal({
   const detail = useApi(() => api.projects.get(id), [id]);
   const [busy, setBusy] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [deliverOpen, setDeliverOpen] = useState(false);
+  const [deliveryMsg, setDeliveryMsg] = useState("");
 
   const [newDeliv, setNewDeliv] = useState({ title: "", note: "" });
   const [newMile, setNewMile] = useState({ title: "", due: "" });
@@ -370,6 +375,23 @@ function ProjectDetailModal({
       onClose();
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "خطا در بایگانی");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function doDeliver() {
+    if (!p) return;
+    setBusy(true);
+    try {
+      await api.projects.deliver(p.id, { message: deliveryMsg.trim() });
+      toast.success("پروژه تحویل مشتری شد");
+      setDeliverOpen(false);
+      setDeliveryMsg("");
+      await detail.reload();
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "خطا در تحویل");
     } finally {
       setBusy(false);
     }
@@ -526,10 +548,16 @@ function ProjectDetailModal({
       <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
         <div className="text-[11px] text-slate-400">
           {p?.status === "delivered"
-            ? "این پروژه تحویل شده است."
-            : p && ADVANCE_LABEL[p.status]
-              ? `مرحله بعد: ${PROJECT_STATUS_LABELS[ADVANCE_NEXT[p.status]] ?? ""}`
-              : ""}
+            ? `تحویل شد${p.delivered_at ? ` در ${formatDateTime(p.delivered_at)}` : ""}${
+                p.completed_task_count ? ` · ${faNum(p.completed_task_count)} خروجی تأییدشده` : ""
+              }`
+            : p?.status === "in_review"
+              ? p.completed_task_count
+                ? "خروجی تأییدشده موجود است — آمادهٔ تحویل به مشتری."
+                : "برای تحویل، یک بریف ساخت بسازید و خروجی آن را تأیید کنید."
+              : p && ADVANCE_LABEL[p.status]
+                ? `مرحله بعد: ${PROJECT_STATUS_LABELS[ADVANCE_NEXT[p.status]] ?? ""}`
+                : ""}
         </div>
         <div className="flex items-center gap-2">
           {isAdmin && p && p.status !== "archived" && (
@@ -537,9 +565,14 @@ function ProjectDetailModal({
               <Archive size={13} aria-hidden className="ml-1" /> بایگانی
             </button>
           )}
-          {canWrite && p && ADVANCE_LABEL[p.status] && (
+          {canWrite && p && ADVANCE_LABEL[p.status] && p.status !== "in_review" && (
             <button type="button" className="btn btn-primary btn-sm" onClick={() => void advance()} disabled={busy}>
               {ADVANCE_LABEL[p.status]}
+            </button>
+          )}
+          {canWrite && p && p.status === "in_review" && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setDeliverOpen(true)} disabled={busy}>
+              <Send size={13} aria-hidden className="ml-1" /> تحویل به مشتری
             </button>
           )}
         </div>
@@ -555,6 +588,29 @@ function ProjectDetailModal({
         message="این پروژه بایگانی شود؟ از فهرست فعال خارج می‌شود."
         confirmLabel="بایگانی کن"
       />
+
+      <Modal
+        open={deliverOpen}
+        onClose={() => setDeliverOpen(false)}
+        title="تحویل نهایی به مشتری"
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDeliverOpen(false)}>انصراف</button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void doDeliver()} disabled={busy}>
+              {busy ? "در حال ثبت…" : "ثبت تحویل"}
+            </button>
+          </>
+        }
+      >
+        <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+          با ثبت تحویل، پروژه در مرحلهٔ «تحویل‌شده» قرار می‌گیرد و خروجی‌های تأییدشده به آن متصل می‌شوند.
+          ارسال خودکار به مشتری تنها پس از اتصال کانال ارسال فعال می‌شود؛ اینجا سوابق تحویل ثبت می‌گردد.
+        </p>
+        <Field label="پیام/یادداشت تحویل">
+          <Textarea rows={3} value={deliveryMsg} onChange={(e) => setDeliveryMsg(e.target.value)}
+            placeholder="مثلاً: نسخه ۱ همراه راهنمای استقرار ارسال شد." />
+        </Field>
+      </Modal>
     </Modal>
   );
 }
@@ -600,7 +656,7 @@ function DispatchSection({
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100">
           <Bot size={16} aria-hidden className="text-indigo-500" />
-          ارجاع به ایجنت کدنویسی
+          ساخت و تحویل کار
         </p>
         {canWrite && (
           <button
@@ -616,8 +672,9 @@ function DispatchSection({
         )}
       </div>
       <p className="mb-3 text-[11px] text-slate-500 dark:text-slate-400">
-        دامنه توافقی این پروژه به یک بریف ساخت تبدیل می‌شود؛ پس از تأیید انسانی، آمادهٔ ارجاع به ایجنت
-        کدنویسی (MCP) است. تا ایجنتی متصل نشود، ارجاع انجام نمی‌شود.
+        دامنهٔ توافقی این پروژه به یک بریف ساخت تبدیل می‌شود. تیم می‌تواند ساخت را دستی پیش ببرد، یا پس از
+        اتصال ایجنت کدنویسی (MCP) آن را به ایجنت ارجاع دهد؛ در هر دو حالت خروجی باید در بازبینی انسانی
+        تأیید شود تا پروژه به مشتری تحویل گردد.
       </p>
 
       {tasks.loading ? (
@@ -631,12 +688,22 @@ function DispatchSection({
               key={t.id}
               t={t}
               busy={busy}
+              canWrite={canWrite}
               canDispatch={canDispatch}
               briefOpen={openBrief === t.id}
               onToggleBrief={() => setOpenBrief(openBrief === t.id ? null : t.id)}
               onApprove={() => void run(() => api.agentTasks.approve(t.id), "بریف تأیید شد")}
               onDispatch={() => void run(() => api.agentTasks.dispatch(t.id), "به ایجنت ارجاع شد")}
               onCancel={() => void run(() => api.agentTasks.cancel(t.id), "تسک لغو شد")}
+              onStart={() => void run(() => api.agentTasks.start(t.id), "ساخت شروع شد")}
+              onSubmit={(outputs, summary) =>
+                void run(
+                  () => api.agentTasks.submit(t.id, { outputs, result_summary: summary }),
+                  "خروجی برای بازبینی ثبت شد"
+                )
+              }
+              onAccept={() => void run(() => api.agentTasks.accept(t.id), "خروجی تأیید نهایی شد")}
+              onRework={(reason) => void run(() => api.agentTasks.rework(t.id, reason), "برای اصلاح برگشت داده شد")}
             />
           ))}
         </ul>
@@ -648,25 +715,44 @@ function DispatchSection({
 function TaskRow({
   t,
   busy,
+  canWrite,
   canDispatch,
   briefOpen,
   onToggleBrief,
   onApprove,
   onDispatch,
   onCancel,
+  onStart,
+  onSubmit,
+  onAccept,
+  onRework,
 }: {
   t: AgentTask;
   busy: boolean;
+  canWrite: boolean;
   canDispatch: boolean;
   briefOpen: boolean;
   onToggleBrief: () => void;
   onApprove: () => void;
   onDispatch: () => void;
   onCancel: () => void;
+  onStart: () => void;
+  onSubmit: (outputs: AgentOutput[], summary: string) => void;
+  onAccept: () => void;
+  onRework: (reason: string) => void;
 }) {
+  const [staged, setStaged] = useState<AgentOutput[]>([]);
+  const [draftOut, setDraftOut] = useState({ title: "", url: "", note: "" });
+  const [summary, setSummary] = useState("");
+  const [reworkOpen, setReworkOpen] = useState(false);
+  const [reason, setReason] = useState("");
+
   const canApprove = canDispatch && t.status === "draft";
   const canDispatchNow = canDispatch && t.status === "ready";
   const canCancel = canDispatch && (t.status === "draft" || t.status === "ready");
+  const canStart = canWrite && (t.status === "ready" || t.status === "dispatched");
+  const canSubmit = canWrite && (t.status === "in_progress" || t.status === "dispatched");
+  const canAccept = canDispatch && t.status === "review";
   return (
     <li className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -677,21 +763,36 @@ function TaskRow({
             tone={AGENT_TASK_STATUS_TONES[t.status] ?? "slate"}
           />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {canApprove && (
             <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onApprove}>
-              <Check size={13} aria-hidden className="ml-1" /> تأیید
+              <Check size={13} aria-hidden className="ml-1" /> تأیید بریف
             </button>
           )}
           {canDispatchNow && (
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className="btn btn-secondary btn-sm"
               disabled={busy || !t.adapter_available}
               title={t.adapter_available ? "" : "هنوز ایجنت کدنویسی متصلی ثبت نشده است"}
               onClick={onDispatch}
             >
-              <Send size={13} aria-hidden className="ml-1" /> ارجاع
+              <Send size={13} aria-hidden className="ml-1" /> ارجاع به ایجنت
+            </button>
+          )}
+          {canStart && (
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={onStart}>
+              <Play size={13} aria-hidden className="ml-1" /> شروع ساخت
+            </button>
+          )}
+          {canAccept && (
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={onAccept}>
+              <Check size={13} aria-hidden className="ml-1" /> تأیید خروجی
+            </button>
+          )}
+          {canAccept && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setReworkOpen(true)}>
+              <Undo2 size={13} aria-hidden className="ml-1" /> برگشت برای اصلاح
             </button>
           )}
           {canCancel && (
@@ -706,7 +807,17 @@ function TaskRow({
 
       {t.status === "ready" && !t.adapter_available && (
         <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
-          آمادهٔ ارجاع است، اما هنوز هیچ ایجنت کدنویسی متصل نیست.
+          آمادهٔ ساخت است؛ ارجاع خودکار هنوز ممکن نیست اما تیم می‌تواند ساخت را شروع کند.
+        </p>
+      )}
+      {t.status === "review" && (
+        <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+          خروجی ثبت شده و در انتظار بازبینی انسانی است — تا تأیید نشود، به مشتری تحویل نمی‌شود.
+        </p>
+      )}
+      {t.status === "completed" && (
+        <p className="mt-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+          خروجی تأیید شد{t.result_summary ? `: ${t.result_summary}` : ""}
         </p>
       )}
       {t.status === "dispatched" && t.result_ref && (
@@ -714,6 +825,103 @@ function TaskRow({
       )}
       {t.status === "failed" && t.error && (
         <p className="mt-1 text-[11px] text-rose-500">خطا: {t.error}</p>
+      )}
+
+      {(t.outputs?.length ?? 0) > 0 && (
+        <div className="mt-2">
+          <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">خروجی‌های ثبت‌شده</p>
+          <ul className="mt-1 space-y-1">
+            {t.outputs.map((o, i) => (
+              <li key={i} className="text-xs text-slate-600 dark:text-slate-300">
+                {o.url ? (
+                  <a href={o.url} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline dark:text-indigo-400">
+                    {o.title}
+                  </a>
+                ) : (
+                  <span className="font-medium">{o.title}</span>
+                )}
+                {o.note && <span className="mr-2 text-slate-400">— {o.note}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {canSubmit && (
+        <div className="mt-3 rounded-lg border border-dashed border-slate-300 p-3 dark:border-slate-700">
+          <p className="mb-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400">ثبت خروجی برای بازبینی</p>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-[9rem] flex-[2]">
+              <Input placeholder="عنوان خروجی (ریپو، لینک تحویل…)" value={draftOut.title}
+                onChange={(e) => setDraftOut({ ...draftOut, title: e.target.value })} />
+            </div>
+            <div className="min-w-[9rem] flex-[2]">
+              <Input placeholder="لینک (اختیاری)" dir="ltr" value={draftOut.url}
+                onChange={(e) => setDraftOut({ ...draftOut, url: e.target.value })} />
+            </div>
+            <div className="min-w-[8rem] flex-1">
+              <Input placeholder="توضیح" value={draftOut.note}
+                onChange={(e) => setDraftOut({ ...draftOut, note: e.target.value })} />
+            </div>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={!draftOut.title.trim()}
+              onClick={() => {
+                setStaged([...staged, { title: draftOut.title.trim(), url: draftOut.url.trim(), note: draftOut.note.trim() }]);
+                setDraftOut({ title: "", url: "", note: "" });
+              }}>
+              <Plus size={14} aria-hidden /> افزودن
+            </button>
+          </div>
+          {staged.length > 0 && (
+            <ul className="mt-2 space-y-1">
+              {staged.map((o, i) => (
+                <li key={i} className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+                  <span>{o.title}{o.url ? ` · ${o.url}` : ""}</span>
+                  <button type="button" className="text-slate-400 hover:text-rose-500" aria-label="حذف"
+                    onClick={() => setStaged(staged.filter((_, j) => j !== i))}>
+                    <Trash2 size={13} aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            <div className="min-w-[12rem] flex-1">
+              <Input placeholder="خلاصهٔ نتیجه برای بازبین" value={summary} onChange={(e) => setSummary(e.target.value)} />
+            </div>
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy || staged.length === 0}
+              onClick={() => { onSubmit(staged, summary.trim()); setStaged([]); setSummary(""); }}>
+              <Upload size={13} aria-hidden className="ml-1" /> ارسال به بازبینی
+            </button>
+          </div>
+        </div>
+      )}
+
+      {reworkOpen && canAccept && (
+        <div className="mt-2 flex flex-wrap items-end gap-2 rounded-lg border border-dashed border-slate-300 p-3 dark:border-slate-700">
+          <div className="min-w-[12rem] flex-1">
+            <Input placeholder="دلیل برگشت برای اصلاح" value={reason} onChange={(e) => setReason(e.target.value)} />
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !reason.trim()}
+            onClick={() => { onRework(reason.trim()); setReason(""); setReworkOpen(false); }}>
+            ثبت برگشت
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setReworkOpen(false)}>انصراف</button>
+        </div>
+      )}
+
+      {(t.progress_log?.length ?? 0) > 0 && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            گزارش پیشرفت ({faNum(t.progress_log.length)} مورد)
+          </summary>
+          <ul className="mt-1 space-y-1 pr-2">
+            {t.progress_log.map((e, i) => (
+              <li key={i} className="text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="num">{e.at ? formatDateTime(e.at) : ""}</span> · {e.by}: {e.note}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
       <button type="button" className="mt-2 text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400" onClick={onToggleBrief}>

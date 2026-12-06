@@ -421,6 +421,10 @@ class Project(TimestampMixin, Base):
     delivery_mode: Mapped[str] = mapped_column(String(32), default="manual")  # manual|agent_dispatch (reserved)
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     notes: Mapped[str] = mapped_column(Text, default="")
+    # client hand-off (human gated): recorded when a manager sends the finished work to the customer
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivery_note: Mapped[str] = mapped_column(Text, default="")
+    delivery_task_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     opportunity: Mapped[Opportunity | None] = relationship()
     proposal: Mapped[Proposal | None] = relationship()
@@ -459,6 +463,9 @@ class AgentTask(TimestampMixin, Base):
     result_summary: Mapped[str] = mapped_column(Text, default="")
     result_ref: Mapped[str] = mapped_column(String(512), default="")
     error: Mapped[str] = mapped_column(Text, default="")
+    # return path: what the builder produced, and the running progress log (human or agent)
+    outputs: Mapped[list] = mapped_column(JSON, default=list)     # [{title, url, note}]
+    progress_log: Mapped[list] = mapped_column(JSON, default=list)  # [{at, by, note}]
 
     project: Mapped[Project | None] = relationship()
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])

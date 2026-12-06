@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from app.core.deps import CurrentUser, DbSession, audit, has_permission
@@ -24,6 +25,28 @@ router = APIRouter(prefix="/agent-tasks", tags=["agent-tasks"])
 APPROVABLE = {"draft"}
 DISPATCHABLE = {"ready"}
 CANCELLABLE = {"draft", "ready"}
+STARTABLE = {"ready", "dispatched"}
+SUBMITTABLE = {"in_progress", "dispatched", "ready"}
+
+
+class OutputIn(BaseModel):
+    title: str
+    url: str = ""
+    note: str = ""
+
+
+class ProgressIn(BaseModel):
+    note: str = ""
+
+
+class SubmitIn(BaseModel):
+    result_summary: str = ""
+    outputs: list[OutputIn] = []
+    note: str = ""
+
+
+class ReworkIn(BaseModel):
+    reason: str = ""
 
 
 def _require_read(user: User) -> None:
@@ -60,8 +83,17 @@ def _out(db, t: AgentTask) -> dict:
         "dispatched_at": t.dispatched_at.isoformat() if t.dispatched_at else None,
         "completed_at": t.completed_at.isoformat() if t.completed_at else None,
         "result_summary": t.result_summary, "result_ref": t.result_ref, "error": t.error,
+        "outputs": t.outputs or [], "progress_log": t.progress_log or [],
         "created_at": t.created_at.isoformat() if t.created_at else None,
     }
+
+
+def _log(t: AgentTask, user: User, note: str) -> None:
+    t.progress_log = [*(t.progress_log or []), {
+        "at": datetime.now(timezone.utc).isoformat(),
+        "by": user.full_name or user.username,
+        "note": note,
+    }]
 
 
 @router.get("")
@@ -173,4 +205,81 @@ def cancel(task_id: int, db: DbSession, user: CurrentUser):
     t.status = "cancelled"
     db.commit()
     audit(db, user, "agent_task_cancelled", "agent_task", t.id, {"from": prev})
+    return _out(db, t)
+
+
+@router.post("/{task_id}/start")
+def start(task_id: int, body: ProgressIn, db: DbSession, user: CurrentUser):
+    """Begin building. Usable by the team for manual delivery and by an agent once one is connected."""
+    _require_write(user)
+    t = db.get(AgentTask, task_id)
+    if not t:
+        raise HTTPException(404, "تسک یافت نشد")
+    if t.status not in STARTABLE:
+        raise HTTPException(409, "فقط تسک آماده یا ارجاع‌شده قابل شروع است")
+    prev = t.status
+    t.status = "in_progress"
+    _log(t, user, body.note.strip() or "شروع ساخت")
+    db.commit()
+    audit(db, user, "agent_task_started", "agent_task", t.id, {"from": prev})
+    return _out(db, t)
+
+
+@router.post("/{task_id}/submit")
+def submit(task_id: int, body: SubmitIn, db: DbSession, user: CurrentUser):
+    """Record what was produced and send it to human review. Nothing reaches the client from here."""
+    _require_write(user)
+    t = db.get(AgentTask, task_id)
+    if not t:
+        raise HTTPException(404, "تسک یافت نشد")
+    if t.status not in SUBMITTABLE:
+        raise HTTPException(409, "فقط تسک در حال ساخت قابل ثبت خروجی است")
+    if not body.outputs:
+        raise HTTPException(422, "حداقل یک خروجی لازم است")
+    t.status = "review"
+    t.result_summary = body.result_summary.strip()
+    t.outputs = [o.model_dump() for o in body.outputs]
+    _log(t, user, body.note.strip() or "ثبت خروجی و ارسال به بازبینی")
+    db.commit()
+    audit(db, user, "agent_task_submitted", "agent_task", t.id, {"output_count": len(t.outputs)})
+    notify_role(db, "sales_manager", "negotiation_approval",
+                "خروجی پروژه در انتظار بازبینی",
+                f"خروجی تسک «{t.title}» ثبت شد و باید پیش از تحویل به مشتری بازبینی شود.",
+                link="/projects", urgency="normal")
+    return _out(db, t)
+
+
+@router.post("/{task_id}/accept")
+def accept(task_id: int, body: ProgressIn, db: DbSession, user: CurrentUser):
+    """Human gate on the agent's output: accept it as complete."""
+    _require_dispatch(user)
+    t = db.get(AgentTask, task_id)
+    if not t:
+        raise HTTPException(404, "تسک یافت نشد")
+    if t.status != "review":
+        raise HTTPException(409, "فقط تسک در انتظار بازبینی قابل تأیید نهایی است")
+    t.status = "completed"
+    t.completed_at = datetime.now(timezone.utc)
+    _log(t, user, body.note.strip() or "تأیید خروجی در بازبینی")
+    db.commit()
+    audit(db, user, "agent_task_accepted", "agent_task", t.id, {"code": t.code})
+    return _out(db, t)
+
+
+@router.post("/{task_id}/rework")
+def rework(task_id: int, body: ReworkIn, db: DbSession, user: CurrentUser):
+    """Send the task back to the builder with the reviewer's reason."""
+    _require_dispatch(user)
+    t = db.get(AgentTask, task_id)
+    if not t:
+        raise HTTPException(404, "تسک یافت نشد")
+    if t.status != "review":
+        raise HTTPException(409, "فقط تسک در انتظار بازبینی قابل برگشت است")
+    reason = body.reason.strip()
+    if not reason:
+        raise HTTPException(422, "دلیل برگشت الزامی است")
+    t.status = "in_progress"
+    _log(t, user, f"برگشت از بازبینی: {reason}")
+    db.commit()
+    audit(db, user, "agent_task_rework", "agent_task", t.id, {"reason": reason[:500]})
     return _out(db, t)
