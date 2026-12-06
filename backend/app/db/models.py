@@ -472,6 +472,55 @@ class AgentTask(TimestampMixin, Base):
     approved_by: Mapped[User | None] = relationship(foreign_keys=[approved_by_id])
 
 
+# --------------------------------------------------------------------------- billing & revenue
+# Money is only ever recorded by a human (later: a payment gateway webhook). The agent can draft an
+# invoice from the agreed project price but cannot mark it paid, so reported revenue never comes from
+# an assumption. Payment status is derived from the payments actually recorded against an invoice.
+INVOICE_STATUSES = ["draft", "sent", "partially_paid", "paid", "cancelled"]
+
+
+class Invoice(TimestampMixin, Base):
+    __tablename__ = "invoices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), default="", index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id", ondelete="SET NULL"), nullable=True, index=True)
+
+    title: Mapped[str] = mapped_column(String(512), default="")
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    currency: Mapped[str] = mapped_column(String(16), default="IRR")
+    status: Mapped[str] = mapped_column(String(32), default="draft", index=True)
+
+    issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+
+    project: Mapped[Project] = relationship()
+    customer: Mapped[Customer | None] = relationship()
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    payments: Mapped[list["Payment"]] = relationship(back_populates="invoice", cascade="all, delete-orphan")
+
+
+class Payment(TimestampMixin, Base):
+    __tablename__ = "payments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id", ondelete="CASCADE"), index=True)
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    method: Mapped[str] = mapped_column(String(32), default="manual")  # manual|cash|card|transfer|gateway
+    reference: Mapped[str] = mapped_column(String(128), default="")
+    paid_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+
+    recorded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    invoice: Mapped[Invoice] = relationship(back_populates="payments")
+
+
 # --------------------------------------------------------------------------- conversations
 class Conversation(TimestampMixin, Base):
     __tablename__ = "conversations"

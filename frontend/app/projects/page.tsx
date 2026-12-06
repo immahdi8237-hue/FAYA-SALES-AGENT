@@ -16,6 +16,7 @@ import {
   Trash2,
   Undo2,
   Upload,
+  Wallet,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -29,11 +30,13 @@ import { Field, Input, Select, Textarea } from "@/components/Field";
 import { useToast } from "@/components/Toast";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
-import { api, type AgentOutput, type AgentTask, type ProjectDetail, type ProjectSummary } from "@/lib/api";
+import { api, type AgentOutput, type AgentTask, type Invoice, type ProjectDetail, type ProjectSummary } from "@/lib/api";
 import { faNum, formatDateTime, formatIRR } from "@/lib/format";
 import {
   AGENT_TASK_STATUS_LABELS,
   AGENT_TASK_STATUS_TONES,
+  INVOICE_STATUS_LABELS,
+  INVOICE_STATUS_TONES,
   PROJECT_DELIVERY_MODE_LABELS,
   PROJECT_STATUS_LABELS,
   PROJECT_STATUS_TONES,
@@ -55,6 +58,35 @@ export default function ProjectsPage() {
   );
 }
 
+function RevenueStrip({ tick }: { tick: number }) {
+  const summary = useApi(() => api.invoices.summary(), [tick]);
+  const s = summary.data;
+  if (summary.loading || !s) return null;
+  if (!s.invoice_count) return null;
+
+  const tiles = [
+    { label: "دریافت‌شده", value: formatIRR(s.paid_total), tone: "text-emerald-600 dark:text-emerald-400" },
+    { label: "در انتظار پرداخت", value: formatIRR(s.outstanding_total), tone: "text-amber-600 dark:text-amber-400" },
+    { label: "نرخ وصول", value: `${faNum(Math.round(s.collection_rate * 100))}٪`, tone: "text-sky-600 dark:text-sky-400" },
+    {
+      label: "فاکتور معوق",
+      value: s.overdue_count ? `${faNum(s.overdue_count)} مورد` : "—",
+      tone: s.overdue_count ? "text-red-600 dark:text-red-400" : "text-slate-500",
+    },
+  ];
+
+  return (
+    <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {tiles.map((t) => (
+        <div key={t.label} className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">{t.label}</p>
+          <p className={`mt-1 text-sm font-bold ${t.tone}`}>{t.value}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function ProjectsContent() {
   const { loading: authLoading, isAdmin, canReadProjects, canManageProjects, canDispatchAgent } = useAuth();
   const toast = useToast();
@@ -63,6 +95,7 @@ function ProjectsContent() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [detailId, setDetailId] = useState<number | null>(null);
+  const [moneyTick, setMoneyTick] = useState(0);
 
   if (authLoading) return <LoadingBlock label="در حال بررسی دسترسی…" />;
   if (!canReadProjects) {
@@ -79,6 +112,7 @@ function ProjectsContent() {
 
   return (
     <>
+      <RevenueStrip tick={moneyTick} />
       <SectionCard
         title="پروژه‌های در حال اجرا و تحویل"
         description="فرصت‌های برنده‌شده اینجا به پروژه تبدیل می‌شوند؛ اسکوپ توافقی، اقلام قابل‌تحویل و مایلستون‌ها تا تحویل نهایی پیگیری می‌شوند."
@@ -144,6 +178,7 @@ function ProjectsContent() {
           canDispatchAgent={canDispatchAgent}
           onClose={() => setDetailId(null)}
           onChanged={projects.reload}
+          onMoneyChanged={() => setMoneyTick((v) => v + 1)}
         />
       )}
     </>
@@ -314,6 +349,7 @@ function ProjectDetailModal({
   canDispatchAgent,
   onClose,
   onChanged,
+  onMoneyChanged,
 }: {
   id: number;
   canWrite: boolean;
@@ -321,6 +357,7 @@ function ProjectDetailModal({
   canDispatchAgent: boolean;
   onClose: () => void;
   onChanged: () => void;
+  onMoneyChanged: () => void;
 }) {
   const toast = useToast();
   const detail = useApi(() => api.projects.get(id), [id]);
@@ -537,6 +574,17 @@ function ProjectDetailModal({
 
           <DispatchSection projectId={p.id} canWrite={canWrite} canDispatch={canDispatchAgent} />
 
+          <MoneySection
+            project={p}
+            canWrite={canWrite}
+            isAdmin={isAdmin}
+            onChanged={() => {
+              void detail.reload();
+              onChanged();
+              onMoneyChanged();
+            }}
+          />
+
           <p className="text-[11px] text-slate-400">
             ساخته‌شده: {p.created_at ? formatDateTime(p.created_at) : "—"}
             {p.opportunity_id ? ` · فرصت #${faNum(p.opportunity_id)}` : ""}
@@ -621,6 +669,279 @@ const ADVANCE_NEXT: Record<string, string> = {
   in_delivery: "in_review",
   in_review: "delivered",
 };
+
+function MoneySection({
+  project,
+  canWrite,
+  isAdmin,
+  onChanged,
+}: {
+  project: ProjectDetail;
+  canWrite: boolean;
+  isAdmin: boolean;
+  onChanged: () => void;
+}) {
+  const toast = useToast();
+  const list = useApi(() => api.invoices.list(project.id), [project.id]);
+  const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [draft, setDraft] = useState({ title: "", amount: "", due: "" });
+  const [payFor, setPayFor] = useState<number | null>(null);
+  const [pay, setPay] = useState({ amount: "", method: "transfer", reference: "", note: "" });
+
+  const rows = list.data ?? [];
+  const invoiced = rows.filter((i) => i.status !== "cancelled").reduce((s, i) => s + i.amount, 0);
+  const paid = rows.filter((i) => i.status !== "cancelled").reduce((s, i) => s + i.paid_amount, 0);
+
+  async function run(fn: () => Promise<unknown>, okMsg: string) {
+    setBusy(true);
+    try {
+      await fn();
+      await list.reload();
+      onChanged();
+      if (okMsg) toast.success(okMsg);
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "خطا در ثبت مالی");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function createInvoice() {
+    const amount = Number(draft.amount || project.price || 0);
+    if (!amount || amount <= 0) {
+      toast.error("مبلغ فاکتور را وارد کنید");
+      return;
+    }
+    void run(async () => {
+      await api.invoices.create({
+        project_id: project.id,
+        title: draft.title.trim() || project.title,
+        amount,
+        due: draft.due,
+      });
+      setDraft({ title: "", amount: "", due: "" });
+      setCreating(false);
+    }, "فاکتور ساخته شد");
+  }
+
+  return (
+    <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100">
+          <Wallet size={16} aria-hidden className="text-emerald-500" />
+          مالی و فاکتورها
+        </p>
+        {canWrite && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={busy}
+            onClick={() => setCreating((v) => !v)}
+          >
+            <Plus size={14} aria-hidden /> فاکتور جدید
+          </button>
+        )}
+      </div>
+      <p className="mb-3 text-[11px] text-slate-500 dark:text-slate-400">
+        فاکتور از مبلغ توافقی پروژه ساخته می‌شود؛ اما ثبت پرداخت فقط با تأیید انسانی انجام می‌گیرد، پس
+        رقم‌های درآمدی اینجا سابقهٔ واقعی دریافت پول است، نه پیش‌بینی.
+      </p>
+
+      <div className="mb-3 grid grid-cols-3 gap-2 text-center">
+        {[
+          { label: "فاکتور شده", value: invoiced, tone: "text-slate-700 dark:text-slate-200" },
+          { label: "دریافت شده", value: paid, tone: "text-emerald-600 dark:text-emerald-400" },
+          { label: "در انتظار پرداخت", value: Math.max(invoiced - paid, 0), tone: "text-amber-600 dark:text-amber-400" },
+        ].map((c) => (
+          <div key={c.label} className="rounded-lg bg-slate-50 p-2 dark:bg-slate-900/60">
+            <p className="text-[10px] text-slate-500 dark:text-slate-400">{c.label}</p>
+            <p className={`text-[11px] font-bold ${c.tone}`}>{formatIRR(c.value)}</p>
+          </div>
+        ))}
+      </div>
+
+      {creating && (
+        <div className="mb-3 space-y-2 rounded-lg border border-dashed border-slate-300 p-3 dark:border-slate-700">
+          <div className="grid gap-2 sm:grid-cols-3">
+            <Input placeholder="عنوان فاکتور (اختیاری)" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+            <Input
+              placeholder={`مبلغ (پیش‌فرض ${formatIRR(project.price ?? 0)})`}
+              inputMode="numeric"
+              value={draft.amount}
+              onChange={(e) => setDraft({ ...draft, amount: e.target.value.replace(/[^\d]/g, "") })}
+            />
+            <Input type="date" value={draft.due} onChange={(e) => setDraft({ ...draft, due: e.target.value })} />
+          </div>
+          <div className="flex gap-2">
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={createInvoice}>
+              ثبت فاکتور
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setCreating(false)}>
+              انصراف
+            </button>
+          </div>
+        </div>
+      )}
+
+      {list.loading ? (
+        <LoadingBlock label="در حال بارگذاری فاکتورها…" />
+      ) : rows.length === 0 ? (
+        <p className="text-xs text-slate-400">هنوز فاکتوری ثبت نشده.</p>
+      ) : (
+        <ul className="space-y-2">
+          {rows.map((inv) => (
+            <InvoiceRow
+              key={inv.id}
+              inv={inv}
+              busy={busy}
+              canWrite={canWrite}
+              isAdmin={isAdmin}
+              payOpen={payFor === inv.id}
+              pay={pay}
+              setPay={setPay}
+              onTogglePay={() => setPayFor(payFor === inv.id ? null : inv.id)}
+              onSend={() => {
+                void run(() => api.invoices.send(inv.id), "فاکتور صادر شد");
+                setPayFor(null);
+              }}
+              onPay={() => {
+                const amount = Number(pay.amount);
+                if (!amount || amount <= 0) {
+                  toast.error("مبلغ پرداخت را وارد کنید");
+                  return;
+                }
+                void run(async () => {
+                  await api.invoices.pay(inv.id, { ...pay, amount });
+                  setPay({ amount: "", method: "transfer", reference: "", note: "" });
+                }, "پرداخت ثبت شد");
+                setPayFor(null);
+              }}
+              onCancel={() => void run(() => api.invoices.cancel(inv.id), "فاکتور لغو شد")}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function InvoiceRow({
+  inv,
+  busy,
+  canWrite,
+  isAdmin,
+  payOpen,
+  pay,
+  setPay,
+  onTogglePay,
+  onSend,
+  onPay,
+  onCancel,
+}: {
+  inv: Invoice;
+  busy: boolean;
+  canWrite: boolean;
+  isAdmin: boolean;
+  payOpen: boolean;
+  pay: { amount: string; method: string; reference: string; note: string };
+  setPay: (v: { amount: string; method: string; reference: string; note: string }) => void;
+  onTogglePay: () => void;
+  onSend: () => void;
+  onPay: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <li className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-[11px] text-slate-500">{inv.code}</span>
+          <span className="text-xs font-bold text-slate-800 dark:text-slate-100">{inv.title}</span>
+          <Badge tone={INVOICE_STATUS_TONES[inv.status] ?? "slate"}>
+            {INVOICE_STATUS_LABELS[inv.status] ?? inv.status}
+          </Badge>
+          {inv.is_overdue && <Badge tone="red">سررسید گذشته</Badge>}
+        </div>
+        <div className="text-[11px] text-slate-500">
+          {formatIRR(inv.amount)}
+          {inv.paid_amount > 0 ? ` · دریافت ${formatIRR(inv.paid_amount)}` : ""}
+        </div>
+      </div>
+
+      {inv.due_at && (
+        <p className="mt-1 text-[10px] text-slate-400">سررسید: {formatDateTime(inv.due_at)}</p>
+      )}
+
+      {inv.payments && inv.payments.length > 0 && (
+        <ul className="mt-2 space-y-1">
+          {inv.payments.map((p) => (
+            <li key={p.id} className="flex items-center justify-between text-[11px] text-slate-500">
+              <span>
+                {formatIRR(p.amount)} · {p.method}
+                {p.reference ? ` · ${p.reference}` : ""}
+              </span>
+              <span>{p.paid_at ? formatDateTime(p.paid_at) : ""}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {payOpen && inv.status !== "cancelled" && inv.status !== "paid" && (
+        <div className="mt-2 space-y-2 rounded-lg border border-dashed border-slate-300 p-3 dark:border-slate-700">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Input
+              placeholder={`مبلغ دریافتی (مانده ${formatIRR(inv.outstanding)})`}
+              inputMode="numeric"
+              value={pay.amount}
+              onChange={(e) => setPay({ ...pay, amount: e.target.value.replace(/[^\d]/g, "") })}
+            />
+            <Select
+              value={pay.method}
+              onChange={(e) => setPay({ ...pay, method: e.target.value })}
+              options={[
+                { value: "transfer", label: "حواله/کارت‌به‌کارت" },
+                { value: "cash", label: "نقد" },
+                { value: "card", label: "کارت" },
+                { value: "gateway", label: "درگاه" },
+                { value: "manual", label: "سایر" },
+              ]}
+            />
+            <Input placeholder="شمارهٔ مرجع/رسید" value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} />
+            <Input placeholder="یادداشت (اختیاری)" value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} />
+          </div>
+          <div className="flex gap-2">
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={onPay}>
+              <Check size={13} aria-hidden /> ثبت پرداخت
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onTogglePay}>
+              انصراف
+            </button>
+          </div>
+        </div>
+      )}
+
+      {inv.status !== "cancelled" && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {canWrite && inv.status === "draft" && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onSend}>
+              <Send size={13} aria-hidden /> صدور فاکتور
+            </button>
+          )}
+          {canWrite && inv.status !== "paid" && !payOpen && (
+            <button type="button" className="btn btn-success btn-sm" disabled={busy} onClick={onTogglePay}>
+              <Wallet size={13} aria-hidden /> ثبت پرداخت
+            </button>
+          )}
+          {isAdmin && inv.paid_amount === 0 && (
+            <button type="button" className="btn btn-secondary btn-sm text-slate-500" disabled={busy} onClick={onCancel}>
+              <X size={13} aria-hidden /> لغو
+            </button>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
 
 function DispatchSection({
   projectId,

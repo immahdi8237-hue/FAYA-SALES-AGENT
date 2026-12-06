@@ -180,6 +180,10 @@ export interface ProjectDetail extends ProjectSummary {
   delivery_note: string;
   delivery_task_id: number | null;
   completed_task_count: number;
+  invoiced_total: number;
+  paid_total: number;
+  outstanding_total: number;
+  invoice_count: number;
   updated_at: string | null;
 }
 
@@ -233,6 +237,49 @@ export interface AgentTask {
   outputs: AgentOutput[];
   progress_log: AgentProgressEntry[];
   created_at: string | null;
+}
+
+export interface PaymentRecord {
+  id: number;
+  amount: number;
+  method: string;
+  reference: string;
+  note: string;
+  paid_at: string | null;
+}
+
+export interface Invoice {
+  id: number;
+  code: string;
+  project_id: number;
+  project_title: string;
+  customer_id: number | null;
+  title: string;
+  amount: number;
+  currency: string;
+  status: string; // draft | sent | partially_paid | paid | cancelled
+  paid_amount: number;
+  outstanding: number;
+  is_overdue: boolean;
+  issued_at: string | null;
+  due_at: string | null;
+  paid_at: string | null;
+  note: string;
+  payment_count: number;
+  created_at: string | null;
+  payments?: PaymentRecord[];
+}
+
+export interface RevenueSummary {
+  invoiced_total: number;
+  paid_total: number;
+  outstanding_total: number;
+  collection_rate: number;
+  invoice_count: number;
+  open_count: number;
+  overdue_count: number;
+  by_status: Record<string, number>;
+  paid_by_month: { month: string; amount: number }[];
 }
 
 export interface LoginResponse {
@@ -1392,6 +1439,29 @@ export const api = {
       request<AgentTask>(`/agent-tasks/${id}/accept`, { method: "POST", body: { note } }),
     rework: (id: number, reason: string) =>
       request<AgentTask>(`/agent-tasks/${id}/rework`, { method: "POST", body: { reason } }),
+  },
+
+  invoices: {
+    list: (projectId?: number, status?: string, overdue = false) =>
+      request<Invoice[]>("/invoices", {
+        query: {
+          ...(projectId != null ? { project_id: projectId } : {}),
+          ...(status ? { status } : {}),
+          ...(overdue ? { overdue: true } : {}),
+        },
+      }),
+    summary: () => request<RevenueSummary>("/invoices/summary"),
+    get: (id: number) => request<Invoice>(`/invoices/${id}`),
+    create: (body: { project_id: number; title?: string; amount?: number; currency?: string; due?: string; note?: string }) =>
+      request<Invoice>("/invoices", { method: "POST", body }),
+    update: (id: number, body: { title?: string; amount?: number; currency?: string; due?: string; note?: string }) =>
+      request<Invoice>(`/invoices/${id}`, { method: "PATCH", body }),
+    send: (id: number) => request<Invoice>(`/invoices/${id}/send`, { method: "POST" }),
+    pay: (id: number, body: { amount: number; method?: string; reference?: string; note?: string; paid_at?: string }) =>
+      request<Invoice>(`/invoices/${id}/payments`, { method: "POST", body }),
+    removePayment: (invoiceId: number, paymentId: number) =>
+      request<Invoice>(`/invoices/${invoiceId}/payments/${paymentId}`, { method: "DELETE" }),
+    cancel: (id: number) => request<Invoice>(`/invoices/${id}/cancel`, { method: "POST" }),
   },
 
   // public, unauthenticated — used by the login screen and app shell before auth

@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from app.core.deps import CurrentUser, DbSession, audit, has_permission, require_admin
-from app.db.models import AgentTask, Customer, Opportunity, Proposal, Project, User
+from app.db.models import AgentTask, Customer, Invoice, Opportunity, Payment, Proposal, Project, User
 from app.services.notifications import notify_role
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -103,6 +103,28 @@ def _summary_out(db, p: Project) -> dict:
     }
 
 
+def _money(db, p: Project) -> dict:
+    """Invoiced vs actually received for one project. Cancelled invoices do not count as revenue."""
+    rows = db.execute(
+        select(Invoice.status, func.sum(Invoice.amount)).where(Invoice.project_id == p.id)
+        .group_by(Invoice.status)
+    ).all()
+    invoiced = sum((amt or 0) for st, amt in rows if st != "cancelled")
+    paid = db.scalar(
+        select(func.coalesce(func.sum(Payment.amount), 0.0))
+        .select_from(Invoice)
+        .join(Payment, Payment.invoice_id == Invoice.id)
+        .where(Invoice.project_id == p.id, Invoice.status != "cancelled")
+    ) or 0.0
+    return {
+        "invoiced_total": invoiced,
+        "paid_total": paid,
+        "outstanding_total": max(invoiced - paid, 0.0),
+        "invoice_count": db.scalar(select(func.count(Invoice.id)).where(
+            Invoice.project_id == p.id, Invoice.status != "cancelled")) or 0,
+    }
+
+
 def _full_out(db, p: Project) -> dict:
     owner = db.get(User, p.owner_id) if p.owner_id else None
     customer = db.get(Customer, p.customer_id) if p.customer_id else None
@@ -126,6 +148,7 @@ def _full_out(db, p: Project) -> dict:
             select(func.count(AgentTask.id)).where(
                 AgentTask.project_id == p.id, AgentTask.status == "completed")
         ) or 0,
+        **_money(db, p),
         "created_at": p.created_at.isoformat() if p.created_at else None,
         "updated_at": p.updated_at.isoformat() if p.updated_at else None,
     }

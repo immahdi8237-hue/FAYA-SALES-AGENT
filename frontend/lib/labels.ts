@@ -465,3 +465,19 @@ export const AGENT_TASK_STATUS_TONES: Record<string, BadgeTone> = {
   cancelled: "slate",
 };
 
+export const INVOICE_STATUS_LABELS: Record<string, string> = {
+  draft: "پیش‌نویس",
+  sent: "صادرشده",
+  partially_paid: "پرداخت جزئی",
+  paid: "تسویه‌شده",
+  cancelled: "لغوشده",
+};
+
+export const INVOICE_STATUS_TONES: Record<string, BadgeTone> = {
+  draft: "slate",
+  sent: "sky",
+  partially_paid: "amber",
+  paid: "green",
+  cancelled: "rose",
+};
+
