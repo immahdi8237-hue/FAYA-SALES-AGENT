@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { KeyRound, Pencil, Plus, ShieldAlert, UserCheck, UserX, Users } from "lucide-react";
+import { Inbox, KeyRound, Pencil, Plus, ShieldAlert, UserCheck, UserX, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { SectionCard } from "@/components/SectionCard";
 import { Badge, StatusPill } from "@/components/Badge";
@@ -14,8 +14,8 @@ import { Field, Input, Select, Textarea, Toggle } from "@/components/Field";
 import { useToast } from "@/components/Toast";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
-import { api, type UserOut } from "@/lib/api";
-import { faNum } from "@/lib/format";
+import { api, type PendingSignup, type UserOut } from "@/lib/api";
+import { faNum, formatDateTime } from "@/lib/format";
 import { ROLE_LABELS } from "@/lib/labels";
 
 const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }));
@@ -171,12 +171,11 @@ function UsersContent() {
     {
       key: "is_active",
       header: "وضعیت",
-      render: (u) => (
-        <StatusPill
-          label={u.is_active ? "فعال" : "غیرفعال"}
-          tone={u.is_active ? "green" : "slate"}
-        />
-      ),
+      render: (u) => {
+        if (u.signup_status === "pending") return <StatusPill label="در انتظار تأیید" tone="amber" />;
+        if (u.signup_status === "rejected") return <StatusPill label="رد شده" tone="rose" />;
+        return <StatusPill label={u.is_active ? "فعال" : "غیرفعال"} tone={u.is_active ? "green" : "slate"} />;
+      },
     },
     {
       key: "actions",
@@ -202,6 +201,8 @@ function UsersContent() {
 
   return (
     <>
+      {isAdmin && <PendingSignups onReviewed={users.reload} />}
+
       <SectionCard
         title="کاربران سیستم"
         description="اعضای تیم فروش، نقش‌ها و تخصص‌ها. نقش‌ها دسترسی‌ها و صف وظایف هر کاربر را تعیین می‌کنند."
@@ -323,5 +324,134 @@ function UsersContent() {
         نقش‌ها: مدیر سیستم (دسترسی کامل)، مدیر فروش (تأیید و تخصیص)، کارشناس فروش (پیگیری سرنخ‌ها)، بازبین فنی (بازبینی فنی)، فقط مشاهده.
       </p>
     </>
+  );
+}
+
+function PendingSignups({ onReviewed }: { onReviewed: () => void }) {
+  const toast = useToast();
+  const pending = useApi(() => api.auth.listPendingSignups(), []);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [reject, setReject] = useState<PendingSignup | null>(null);
+  const [reason, setReason] = useState("");
+  const [rejecting, setRejecting] = useState(false);
+
+  const approve = async (u: PendingSignup) => {
+    setBusyId(u.id);
+    try {
+      await api.auth.approveSignup(u.id);
+      toast.success(`حساب «${u.full_name || u.username}» تأیید و فعال شد`);
+      pending.reload();
+      onReviewed();
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "خطا در تأیید درخواست");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const doReject = async () => {
+    if (!reject) return;
+    setRejecting(true);
+    try {
+      await api.auth.rejectSignup(reject.id, reason.trim());
+      toast.success(`درخواست «${reject.full_name || reject.username}» رد شد`);
+      setReject(null);
+      setReason("");
+      pending.reload();
+      onReviewed();
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "خطا در رد درخواست");
+    } finally {
+      setRejecting(false);
+    }
+  };
+
+  const rows = pending.data ?? [];
+
+  return (
+    <SectionCard
+      title="درخواست‌های ثبت‌نام در انتظار تأیید"
+      description="حساب‌های ثبت‌نام‌شده به‌صورت خودکار تا تأیید مدیر غیرفعال می‌مانند. با «تأیید» دسترسی کاربر فعال می‌شود."
+      actions={rows.length > 0 ? <Badge tone="amber">{faNum(rows.length)} در انتظار</Badge> : undefined}
+      padded={false}
+    >
+      {pending.loading ? (
+        <TableSkeleton rows={2} cols={4} />
+      ) : pending.error ? (
+        <div className="p-5">
+          <ErrorState message={pending.error} onRetry={pending.reload} />
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="p-5">
+          <EmptyState
+            icon={<Inbox size={32} strokeWidth={1.5} aria-hidden />}
+            title="درخواستی در انتظار نیست"
+            description="همهٔ ثبت‌نام‌های خودکار بررسی شده‌اند."
+          />
+        </div>
+      ) : (
+        <ul className="divide-y divide-slate-100 dark:divide-slate-800/60">
+          {rows.map((u) => (
+            <li key={u.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="truncate font-medium text-slate-800 dark:text-slate-100">
+                  {u.full_name || "—"}
+                  <span className="num mr-2 text-[11px] text-slate-400" dir="ltr">@{u.username}</span>
+                </p>
+                <p className="num truncate text-xs text-slate-500 dark:text-slate-400" dir="ltr">{u.email}</p>
+                {u.created_at && (
+                  <p className="num mt-0.5 text-[11px] text-slate-400">{formatDateTime(u.created_at)}</p>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  className="btn btn-success btn-sm"
+                  onClick={() => void approve(u)}
+                  disabled={busyId === u.id}
+                  aria-label={`تأیید ${u.username}`}
+                >
+                  <UserCheck size={13} aria-hidden />
+                  تأیید
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={() => { setReject(u); setReason(""); }}
+                  disabled={busyId === u.id}
+                  aria-label={`رد ${u.username}`}
+                >
+                  <UserX size={13} aria-hidden />
+                  رد
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Modal
+        open={reject !== null}
+        onClose={() => setReject(null)}
+        title={reject ? `رد درخواست: ${reject.full_name || reject.username}` : "رد درخواست"}
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setReject(null)}>
+              انصراف
+            </button>
+            <button type="button" className="btn btn-danger btn-sm" onClick={() => void doReject()} disabled={rejecting}>
+              {rejecting ? "در حال رد…" : "رد درخواست"}
+            </button>
+          </>
+        }
+      >
+        <Field label="دلیل رد (اختیاری)" hint="این دلیل برای کاربر در اعلان نمایش داده می‌شود.">
+          <Textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثلاً: هنوز موقعیت شغلی‌ای برای این نقش نداریم." />
+        </Field>
+        <p className="mt-3 text-[11px] text-slate-400 dark:text-slate-500">
+          با رد، حساب غیرفعال می‌ماند و کاربر اعلان رد را دریافت می‌کند. دادهٔ او حذف نمی‌شود و بعداً قابل تأیید است.
+        </p>
+      </Modal>
+    </SectionCard>
   );
 }

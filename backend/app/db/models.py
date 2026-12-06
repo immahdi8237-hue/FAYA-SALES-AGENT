@@ -41,6 +41,9 @@ class User(TimestampMixin, Base):
     # admin | sales_manager | employee | technical_reviewer | readonly
     role: Mapped[str] = mapped_column(String(32), default="employee")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # approved (seeded/admin-created) | pending (self-service signup awaiting review) | rejected
+    signup_status: Mapped[str] = mapped_column(String(16), default="approved", index=True)
+    review_note: Mapped[str] = mapped_column(String(255), default="")
     expertise: Mapped[list] = mapped_column(JSON, default=list)  # service categories for auto-assignment
     notification_prefs: Mapped[dict] = mapped_column(JSON, default=dict)  # channel -> min urgency
 

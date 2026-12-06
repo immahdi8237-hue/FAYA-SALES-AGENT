@@ -129,6 +129,16 @@ export interface UserOut {
   is_active: boolean;
   expertise: string[];
   notification_prefs: Record<string, string>;
+  signup_status?: string;
+  review_note?: string;
+}
+
+export interface PendingSignup {
+  id: number;
+  username: string;
+  email: string;
+  full_name: string;
+  created_at: string | null;
 }
 
 export interface LoginResponse {
@@ -1212,6 +1222,11 @@ export const api = {
         notification_prefs?: Record<string, string>;
       }
     ) => request<UserOut>(`/auth/users/${id}`, { method: "PATCH", body }),
+    listPendingSignups: () => request<PendingSignup[]>("/auth/users/pending"),
+    approveSignup: (id: number) =>
+      request<UserOut>(`/auth/users/${id}/approve`, { method: "POST" }),
+    rejectSignup: (id: number, reason = "") =>
+      request<UserOut>(`/auth/users/${id}/reject`, { method: "POST", body: { reason } }),
   },
 
   // public, unauthenticated — used by the login screen and app shell before auth
