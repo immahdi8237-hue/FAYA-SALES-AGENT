@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   CheckCircle2,
+  Eye,
+  EyeOff,
   KeyRound,
   Lock,
   Mail,
@@ -25,6 +27,41 @@ const FEATURES = [
   { icon: Mail, text: "خط بازاریابی و پیگیری هوشمند سرنخ‌ها" },
 ];
 
+// Standard strength heuristic (entropy + character classes + common-pattern penalties).
+// A UX meter only — the authoritative minimum-length rule is enforced server-side.
+const COMMON_PASSWORDS = ["password", "123456", "12345678", "qwerty", "admin", "111111", "letmein", "welcome", "faya1403"];
+
+function passwordStrength(pw: string): { score: number; label: string; bar: string; text: string } {
+  if (!pw) return { score: 0, label: "", bar: "bg-slate-200 dark:bg-slate-700", text: "text-slate-400" };
+  let pool = 0;
+  if (/[a-z]/.test(pw)) pool += 26;
+  if (/[A-Z]/.test(pw)) pool += 26;
+  if (/[0-9]/.test(pw)) pool += 10;
+  if (/[^A-Za-z0-9]/.test(pw)) pool += 33;
+  const entropy = pw.length * (pool > 0 ? Math.log2(pool) : 0);
+
+  let score: number;
+  if (entropy < 28) score = 0;
+  else if (entropy < 40) score = 1;
+  else if (entropy < 60) score = 2;
+  else if (entropy < 100) score = 3;
+  else score = 4;
+
+  const lower = pw.toLowerCase();
+  if (COMMON_PASSWORDS.some((c) => lower.includes(c))) score = Math.min(score, 1);
+  if (pw.length < 8) score = Math.min(score, 1);
+  if (/(.)\1{2,}/.test(pw) || /^(?:\d+|[a-z]+|[A-Z]+)$/.test(pw)) score = Math.min(score, 1);
+
+  const meta = [
+    { label: "بسیار ضعیف", bar: "bg-rose-500", text: "text-rose-600 dark:text-rose-400" },
+    { label: "ضعیف", bar: "bg-orange-500", text: "text-orange-600 dark:text-orange-400" },
+    { label: "متوسط", bar: "bg-amber-500", text: "text-amber-600 dark:text-amber-400" },
+    { label: "قوی", bar: "bg-lime-500", text: "text-lime-600 dark:text-lime-400" },
+    { label: "بسیار قوی", bar: "bg-emerald-500", text: "text-emerald-600 dark:text-emerald-400" },
+  ][score];
+  return { score, ...meta };
+}
+
 export default function LoginPage() {
   const { login, user, loading } = useAuth();
   const { branding } = useBranding();
@@ -40,6 +77,7 @@ export default function LoginPage() {
   const [regEmail, setRegEmail] = useState("");
   const [regUser, setRegUser] = useState("");
   const [regPass, setRegPass] = useState("");
+  const [regConfirm, setRegConfirm] = useState("");
   // forgot
   const [identifier, setIdentifier] = useState("");
 
@@ -68,6 +106,14 @@ export default function LoginPage() {
         return;
       }
       if (mode === "register") {
+        if (passwordStrength(regPass).score < 2) {
+          setError("رمز عبور خیلی ضعیف است؛ حداقل «متوسط» لازم است (طول بیشتر + حروف بزرگ/کوچک/عدد/نماد).");
+          return;
+        }
+        if (regPass !== regConfirm) {
+          setError("تکرار رمز عبور با رمز اصلی مطابقت ندارد.");
+          return;
+        }
         const r = await api.auth.register({
           username: regUser.trim(),
           email: regEmail.trim(),
@@ -75,7 +121,7 @@ export default function LoginPage() {
           full_name: regName.trim(),
         });
         setNotice(r.message);
-        setRegName(""); setRegEmail(""); setRegUser(""); setRegPass("");
+        setRegName(""); setRegEmail(""); setRegUser(""); setRegPass(""); setRegConfirm("");
         setMode("login");
         return;
       }
@@ -180,8 +226,8 @@ export default function LoginPage() {
               <>
                 <LabeledInput id="username" label="نام کاربری" icon={<UserRound size={16} aria-hidden />}
                   value={username} onChange={setUsername} type="text" autoComplete="username" placeholder="username" required />
-                <LabeledInput id="password" label="رمز عبور" icon={<Lock size={16} aria-hidden />}
-                  value={password} onChange={setPassword} type="password" autoComplete="current-password" placeholder="••••••••" required />
+                <PasswordField id="password" label="رمز عبور" value={password} onChange={setPassword}
+                  autoComplete="current-password" placeholder="••••••••" required />
               </>
             )}
 
@@ -193,8 +239,11 @@ export default function LoginPage() {
                   value={regEmail} onChange={setRegEmail} type="email" autoComplete="email" placeholder="you@example.com" required />
                 <LabeledInput id="ruser" label="نام کاربری" icon={<UserRound size={16} aria-hidden />}
                   value={regUser} onChange={setRegUser} type="text" autoComplete="username" placeholder="username" required />
-                <LabeledInput id="rpass" label="رمز عبور" icon={<Lock size={16} aria-hidden />}
-                  value={regPass} onChange={setRegPass} type="password" autoComplete="new-password" placeholder="حداقل ۸ نویسه" required />
+                <PasswordField id="rpass" label="رمز عبور" value={regPass} onChange={setRegPass}
+                  autoComplete="new-password" placeholder="حداقل ۸ نویسه" required strength />
+                <PasswordField id="rconfirm" label="تکرار رمز عبور" value={regConfirm} onChange={setRegConfirm}
+                  autoComplete="new-password" placeholder="رمز عبور را دوباره وارد کنید" required
+                  match={regPass.length > 0 ? regPass === regConfirm : undefined} />
               </>
             )}
 
@@ -279,6 +328,70 @@ function LabeledInput({
           placeholder={placeholder}
         />
       </div>
+    </div>
+  );
+}
+
+function PasswordField({
+  id, label, value, onChange, autoComplete, placeholder, required, strength, match,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  autoComplete?: string;
+  placeholder?: string;
+  required?: boolean;
+  strength?: boolean;
+  match?: boolean;
+}) {
+  const [show, setShow] = useState(false);
+  const s = passwordStrength(value);
+  return (
+    <div>
+      <label htmlFor={id} className="label">{label}</label>
+      <div className="relative">
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
+          <Lock size={16} aria-hidden />
+        </span>
+        <input
+          id={id}
+          type={show ? "text" : "password"}
+          autoComplete={autoComplete}
+          required={required}
+          dir="ltr"
+          className="input pr-9 pl-10 text-left"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+        />
+        <button
+          type="button"
+          onClick={() => setShow((v) => !v)}
+          aria-label={show ? "پنهان کردن رمز عبور" : "نمایش رمز عبور"}
+          aria-pressed={show}
+          className="absolute left-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-400 transition-colors hover:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-400 dark:hover:text-slate-200"
+        >
+          {show ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
+        </button>
+      </div>
+
+      {strength && value.length > 0 && (
+        <div className="mt-2">
+          <div className="flex gap-1" role="img" aria-label={`قدرت رمز عبور: ${s.label}`}>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <span key={i} className={`h-1.5 flex-1 rounded-full transition-colors ${i <= s.score ? s.bar : "bg-slate-200 dark:bg-slate-700"}`} />
+            ))}
+          </div>
+          <p className={`mt-1 text-[11px] font-medium ${s.text}`}>قدرت رمز: {s.label}</p>
+        </div>
+      )}
+
+      {match !== undefined && value.length > 0 && (
+        <p className={`mt-1 text-[11px] font-medium ${match ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+          {match ? "رمزها مطابقت دارند" : "رمزها مطابقت ندارند"}
+        </p>
+      )}
     </div>
   );
 }
