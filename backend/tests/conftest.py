@@ -12,6 +12,10 @@ os.environ["FAYA_DATABASE_URL"] = f"sqlite:///{_TMP / 'test.db'}"
 os.environ["FAYA_SCHEDULER_ENABLED"] = "false"
 os.environ["FAYA_SECRET_KEY"] = "pytest-secret-key-0123456789abcdef"
 os.environ["FAYA_ENVIRONMENT"] = "test"
+# Pin the bootstrap admin so the suite never depends on whoever's creds are in backend/.env.
+os.environ["FAYA_BOOTSTRAP_ADMIN_USERNAME"] = "admin"
+os.environ["FAYA_BOOTSTRAP_ADMIN_PASSWORD"] = "Faya@1403!"
+os.environ["FAYA_BOOTSTRAP_ADMIN_EMAIL"] = "admin@fayatech.local"
 
 import pytest  # noqa: E402
 from sqlalchemy import select  # noqa: E402
