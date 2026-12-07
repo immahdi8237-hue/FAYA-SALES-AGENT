@@ -18,7 +18,7 @@ from app.main import app
 from tests.conftest import make_opportunity
 
 client = TestClient(app)
-ADMIN = {"username": "admin", "password": "Faya@1403!"}
+ADMIN = {"username": "admin", "password": "FayaTest@123!"}
 
 
 def _authed():

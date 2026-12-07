@@ -200,13 +200,52 @@ PIPELINE_STAGES = [
 ]
 
 
+def _bootstrap_admin_password() -> str:
+    """Configured password, or a strong one-time password written next to the local database.
+
+    A repository-shipped default password is a real break-in risk on a public VPS, so an unset
+    value generates a random secret instead and leaves it in a gitignored file for the operator.
+    The file is the source of truth once written — regenerating on every boot would lock the
+    operator out whenever the app reseeds (or a second worker starts) while the admin row exists.
+    """
+    configured = (settings.bootstrap_admin_password or "").strip()
+    if configured:
+        return configured
+
+    import logging
+    import secrets
+    import string
+
+    from app.core.config import BASE_DIR
+
+    path = BASE_DIR / "data" / "bootstrap_admin_credentials.txt"
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("رمز عبور:") and (stored := line.split(":", 1)[1].strip()):
+                return stored
+
+    alphabet = string.ascii_letters + string.digits + "!@#$%^&*-"
+    generated = "".join(secrets.choice(alphabet) for _ in range(20))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "FAYA Sales Agent — رمز عبور یک‌بار‌مصرف مدیر (به‌محض اولین ورود عوضش کنید)\n"
+        f"نام کاربری: {settings.bootstrap_admin_username}\n"
+        f"رمز عبور: {generated}\n",
+        encoding="utf-8",
+    )
+    logging.getLogger(__name__).warning(
+        "bootstrap admin password was not configured; a one-time password was written to %s", path
+    )
+    return generated
+
+
 def seed(db: Session) -> None:
     # admin user
     if not db.scalar(select(User).limit(1)):
         db.add(User(
             username=settings.bootstrap_admin_username,
             email=settings.bootstrap_admin_email,
-            password_hash=hash_password(settings.bootstrap_admin_password),
+            password_hash=hash_password(_bootstrap_admin_password()),
             full_name="مدیر سیستم فایاتک",
             role="admin",
         ))

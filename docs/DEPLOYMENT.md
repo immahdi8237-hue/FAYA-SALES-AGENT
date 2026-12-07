@@ -143,7 +143,7 @@ variables (Postgres credentials, published ports, `NEXT_PUBLIC_API_BASE_URL`) ar
 | `FAYA_PLAYWRIGHT_HEADLESS` | `true` | Keep `true` on servers. |
 | `FAYA_DAILY_AI_COST_LIMIT` / `FAYA_MONTHLY_AI_COST_LIMIT` | `20` / `400` | USD spend guards. |
 | `FAYA_SMTP_*` | *(empty)* | Optional email notifications. |
-| `FAYA_BOOTSTRAP_ADMIN_*` | `admin` / `Faya@1403!` | Used only on first seed. Change immediately. |
+| `FAYA_BOOTSTRAP_ADMIN_*` | `admin` / *(no default)* | Used only on first seed. An empty password makes the seed generate a one-time password in `backend/data/bootstrap_admin_credentials.txt` (gitignored). Log in and rotate it immediately. |
 
 Runtime integration credentials (marketplace accounts, Telegram, AI provider keys, bot token)
 are entered through the **admin panel** and stored encrypted — see

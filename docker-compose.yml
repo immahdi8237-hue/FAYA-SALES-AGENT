@@ -77,9 +77,10 @@ services:
       FAYA_SMTP_PASSWORD: ${FAYA_SMTP_PASSWORD:-}
       FAYA_SMTP_FROM: ${FAYA_SMTP_FROM:-noreply@fayatech.local}
       FAYA_SMTP_TLS: ${FAYA_SMTP_TLS:-true}
-      # Bootstrap admin — used ONLY on first seed when no users exist. Change it.
+      # Bootstrap admin — used ONLY on first seed when no users exist. Empty password = the seed
+      # generates a one-time password into the backend data volume instead of a shipped default.
       FAYA_BOOTSTRAP_ADMIN_USERNAME: ${FAYA_BOOTSTRAP_ADMIN_USERNAME:-admin}
-      FAYA_BOOTSTRAP_ADMIN_PASSWORD: ${FAYA_BOOTSTRAP_ADMIN_PASSWORD:-Faya@1403!}
+      FAYA_BOOTSTRAP_ADMIN_PASSWORD: ${FAYA_BOOTSTRAP_ADMIN_PASSWORD:-}
       FAYA_BOOTSTRAP_ADMIN_EMAIL: ${FAYA_BOOTSTRAP_ADMIN_EMAIL:-admin@fayatech.local}
     volumes:
       # Persists Playwright browser profiles, uploaded files, and any local artifacts

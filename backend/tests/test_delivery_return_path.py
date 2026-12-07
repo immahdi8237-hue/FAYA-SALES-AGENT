@@ -7,7 +7,7 @@ from app.main import app
 
 client = TestClient(app)
 
-ADMIN = {"username": "admin", "password": "Faya@1403!"}
+ADMIN = {"username": "admin", "password": "FayaTest@123!"}
 
 
 def _login(creds):

@@ -48,9 +48,11 @@ class Settings(BaseSettings):
     smtp_from: str = "noreply@fayatech.local"
     smtp_tls: bool = True
 
-    # Bootstrap admin (used only by seed when no users exist)
+    # Bootstrap admin (used only by seed when no users exist). The password has no default on
+    # purpose: leaving it unset makes seed generate a strong one-time password instead of shipping
+    # a guessable shared credential in the repository.
     bootstrap_admin_username: str = "admin"
-    bootstrap_admin_password: str = "Faya@1403!"
+    bootstrap_admin_password: str = ""
     bootstrap_admin_email: str = "admin@fayatech.local"
 
 

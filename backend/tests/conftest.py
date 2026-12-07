@@ -14,7 +14,7 @@ os.environ["FAYA_SECRET_KEY"] = "pytest-secret-key-0123456789abcdef"
 os.environ["FAYA_ENVIRONMENT"] = "test"
 # Pin the bootstrap admin so the suite never depends on whoever's creds are in backend/.env.
 os.environ["FAYA_BOOTSTRAP_ADMIN_USERNAME"] = "admin"
-os.environ["FAYA_BOOTSTRAP_ADMIN_PASSWORD"] = "Faya@1403!"
+os.environ["FAYA_BOOTSTRAP_ADMIN_PASSWORD"] = "FayaTest@123!"
 os.environ["FAYA_BOOTSTRAP_ADMIN_EMAIL"] = "admin@fayatech.local"
 
 import pytest  # noqa: E402
@@ -41,6 +41,11 @@ def db():
     """Fresh, seeded, isolated schema for every test."""
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+    # Adapters live in a process-global registry; forget the ones a previous test installed so a
+    # connector deleted with the schema cannot leave a task dispatchable.
+    from app.services import coding_agent
+
+    coding_agent.reset_registry()
     session = SessionLocal()
     seed(session)
     try:

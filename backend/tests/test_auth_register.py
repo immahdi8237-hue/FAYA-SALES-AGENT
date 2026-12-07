@@ -13,7 +13,7 @@ from app.main import app
 # No context manager → lifespan (init_db/seed) is skipped; the `db` fixture owns schema + seed.
 client = TestClient(app)
 
-ADMIN = {"username": "admin", "password": "Faya@1403!"}
+ADMIN = {"username": "admin", "password": "FayaTest@123!"}
 
 
 def _login(creds):
