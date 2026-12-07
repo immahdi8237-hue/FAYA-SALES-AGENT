@@ -780,6 +780,22 @@ export interface ProviderOut {
   last_error: string;
 }
 
+export interface CodingAgentOut {
+  id: number;
+  agent_key: string;
+  display_name: string;
+  base_url: string;
+  dispatch_path: string;
+  health_path: string;
+  timeout_seconds: number;
+  is_enabled: boolean;
+  has_token: boolean;
+  is_usable: boolean;
+  health_status: string;
+  last_checked_at: string | null;
+  last_error: string;
+  last_dispatch_ref: string;
+}
 export interface ModelOut {
   id: number;
   provider_id: number;
@@ -1880,6 +1896,16 @@ export const api = {
         method: "POST",
       }),
     usage: (days = 30) => request<UsageSummary>("/admin/ai/usage", { query: { days } }),
+    codingAgents: () => request<CodingAgentOut[]>("/admin/coding-agents"),
+    createCodingAgent: (body: Record<string, unknown>) =>
+      request<CodingAgentOut>("/admin/coding-agents", { method: "POST", body }),
+    updateCodingAgent: (id: number, body: Record<string, unknown>) =>
+      request<CodingAgentOut>(`/admin/coding-agents/${id}`, { method: "PATCH", body }),
+    deleteCodingAgent: (id: number) =>
+      request<{ ok: boolean }>(`/admin/coding-agents/${id}`, { method: "DELETE" }),
+    checkCodingAgent: (id: number) =>
+      request<{ ok: boolean; detail: string; connector: CodingAgentOut }>(
+        `/admin/coding-agents/${id}/check`, { method: "POST" }),
     models: () => request<ModelOut[]>("/admin/ai/models"),
     createModel: (body: Record<string, unknown>) =>
       request<{ id: number }>("/admin/ai/models", { method: "POST", body }),

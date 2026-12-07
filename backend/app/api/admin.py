@@ -10,8 +10,11 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 
+from datetime import datetime, timezone
+
 from app.core.deps import CurrentUser, DbSession, audit, require_admin
 from app.core.security import encrypt_secret
+from app.services import coding_agent
 from app.api.branding import BrandingIn, build_branding_value, logo_kind, read_branding
 from app.db.models import (
     DEFAULT_SCORING_WEIGHTS,
@@ -21,6 +24,7 @@ from app.db.models import (
     AuditLog,
     AutomationPolicy,
     CompanyProfile,
+    CodingAgent,
     PortfolioItem,
     Service,
     User,
@@ -284,6 +288,120 @@ async def providers_health_check(db: DbSession, admin: CurrentUser):
 def ai_usage(db: DbSession, user: CurrentUser, days: int = 30):
     from app.ai.providers import AIHub
     return AIHub(db).usage_summary(days)
+
+
+# ------------------------------------------------------------------ coding-agent connectors
+def _connector_out(c: CodingAgent) -> dict:
+    """No token material is ever returned — only whether one is stored."""
+    return {
+        "id": c.id, "agent_key": c.agent_key, "display_name": c.display_name,
+        "base_url": c.base_url, "dispatch_path": c.dispatch_path, "health_path": c.health_path,
+        "timeout_seconds": c.timeout_seconds, "is_enabled": c.is_enabled,
+        "has_token": bool(c.encrypted_token), "is_usable": coding_agent.is_usable(c),
+        "health_status": c.health_status,
+        "last_checked_at": c.last_checked_at.isoformat() if c.last_checked_at else None,
+        "last_error": c.last_error, "last_dispatch_ref": c.last_dispatch_ref,
+    }
+
+
+class ConnectorIn(BaseModel):
+    agent_key: str = "mcp_coding_agent"
+    display_name: str = ""
+    base_url: str = ""
+    dispatch_path: str = "/v1/tasks"
+    health_path: str = "/health"
+    token: str | None = None  # plaintext on input only; stored encrypted; never returned
+    timeout_seconds: int = 20
+    is_enabled: bool = False
+
+
+@router.get("/coding-agents")
+def list_coding_agents(db: DbSession, user: CurrentUser):
+    return [_connector_out(c) for c in db.scalars(select(CodingAgent).order_by(CodingAgent.id)).all()]
+
+
+@router.post("/coding-agents", status_code=201)
+def create_coding_agent(body: ConnectorIn, db: DbSession, admin: CurrentUser):
+    require_admin(admin)
+    key = (body.agent_key or "").strip()
+    if not key:
+        raise HTTPException(422, "کلید ایجنت نمی‌تواند خالی باشد")
+    if db.scalar(select(CodingAgent).where(CodingAgent.agent_key == key)):
+        raise HTTPException(409, "ایجنتی با این کلید ثبت شده است")
+    c = CodingAgent(
+        agent_key=key, display_name=body.display_name.strip(), base_url=body.base_url.strip(),
+        dispatch_path=body.dispatch_path or "/v1/tasks", health_path=body.health_path or "/health",
+        timeout_seconds=max(3, min(300, body.timeout_seconds)), is_enabled=body.is_enabled,
+    )
+    if body.token:
+        c.encrypted_token = encrypt_secret(body.token)
+    db.add(c)
+    db.commit()
+    db.refresh(c)
+    coding_agent.sync_registry(db)
+    audit(db, admin, "coding_agent_created", "coding_agent", c.id,
+          {"agent_key": c.agent_key, "has_token": bool(body.token), "is_enabled": c.is_enabled})
+    return _connector_out(c)
+
+
+@router.patch("/coding-agents/{connector_id}")
+def update_coding_agent(connector_id: int, body: ConnectorIn, db: DbSession, admin: CurrentUser):
+    require_admin(admin)
+    c = db.get(CodingAgent, connector_id)
+    if not c:
+        raise HTTPException(404, "ایجنت یافت نشد")
+    data = body.model_dump(exclude_unset=True)
+    token = data.pop("token", None)
+    key = (data.get("agent_key") or "").strip()
+    if key != c.agent_key and db.scalar(select(CodingAgent).where(CodingAgent.agent_key == key)):
+        raise HTTPException(409, "کلید دیگری با این نام وجود دارد")
+    if "timeout_seconds" in data:
+        data["timeout_seconds"] = max(3, min(300, int(data["timeout_seconds"] or 20)))
+    for field, value in data.items():
+        setattr(c, field, value)
+    if token is not None:
+        c.encrypted_token = encrypt_secret(token) if token else ""
+        c.health_status = "unknown"
+        c.last_error = ""
+    db.commit()
+    db.refresh(c)
+    coding_agent.sync_registry(db)
+    audit(db, admin, "coding_agent_updated", "coding_agent", c.id,
+          {"agent_key": c.agent_key, "key_changed": bool(token), "is_enabled": c.is_enabled})
+    return _connector_out(c)
+
+
+@router.delete("/coding-agents/{connector_id}")
+def delete_coding_agent(connector_id: int, db: DbSession, admin: CurrentUser):
+    require_admin(admin)
+    c = db.get(CodingAgent, connector_id)
+    if not c:
+        raise HTTPException(404, "ایجنت یافت نشد")
+    key = c.agent_key
+    db.delete(c)
+    db.commit()
+    coding_agent.sync_registry(db)
+    audit(db, admin, "coding_agent_deleted", "coding_agent", connector_id, {"agent_key": key})
+    return {"ok": True}
+
+
+@router.post("/coding-agents/{connector_id}/check")
+def check_coding_agent(connector_id: int, db: DbSession, admin: CurrentUser):
+    """Ping the connector's own health endpoint and store exactly what it answered."""
+    require_admin(admin)
+    c = db.get(CodingAgent, connector_id)
+    if not c:
+        raise HTTPException(404, "ایجنت یافت نشد")
+    res = coding_agent.check(c)
+    c.health_status = "healthy" if res["ok"] else "down"
+    c.last_checked_at = datetime.now(timezone.utc)
+    c.last_error = "" if res["ok"] else res["detail"][:2000]
+    db.commit()
+    db.refresh(c)
+    coding_agent.sync_registry(db)
+    audit(db, admin, "coding_agent_checked", "coding_agent", c.id,
+          {"agent_key": c.agent_key, "ok": res["ok"], "detail": res["detail"][:200]})
+    return {"ok": res["ok"], "detail": res["detail"], "connector": _connector_out(c)}
 
 
 # ------------------------------------------------------------------ AI models

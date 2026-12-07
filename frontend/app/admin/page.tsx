@@ -18,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { CodingAgentsTab } from "@/components/CodingAgentsTab";
 import { Tabs, type TabItem } from "@/components/Tabs";
 import { SectionCard } from "@/components/SectionCard";
 import { Badge, StatusPill } from "@/components/Badge";
@@ -60,6 +61,7 @@ const TABS: TabItem[] = [
   { key: "services", label: "خدمات" },
   { key: "portfolio", label: "نمونه‌کارها" },
   { key: "ai", label: "ارائه‌دهندگان و مدل‌های AI" },
+  { key: "coding-agents", label: "ایجنت‌های کدنویسی" },
   { key: "policies", label: "سیاست‌های خودکارسازی" },
   { key: "settings", label: "تنظیمات" },
   { key: "audit", label: "لاگ ممیزی" },
@@ -97,6 +99,7 @@ function AdminContent() {
       {tab === "services" && <ServicesTab />}
       {tab === "portfolio" && <PortfolioTab />}
       {tab === "ai" && <AiTab />}
+      {tab === "coding-agents" && <CodingAgentsTab />}
       {tab === "policies" && <PoliciesTab />}
       {tab === "settings" && <SettingsTab />}
       {tab === "audit" && <AuditTab />}

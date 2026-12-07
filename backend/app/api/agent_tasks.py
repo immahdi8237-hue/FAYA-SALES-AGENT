@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 
 from app.core.deps import CurrentUser, DbSession, audit, has_permission
 from app.db.models import AgentTask, Project, User
+from app.services import coding_agent
 from app.services.agent_dispatch import adapter_available, build_brief, get_adapter
 from app.services.notifications import notify_role, notify_user
 
@@ -76,7 +77,7 @@ def _out(db, t: AgentTask) -> dict:
         "id": t.id, "code": t.code, "project_id": t.project_id, "title": t.title,
         "status": t.status, "agent_kind": t.agent_kind,
         "brief": t.brief, "payload": t.payload or {},
-        "adapter_available": adapter_available(t.agent_kind),
+        "adapter_available": adapter_available(t.agent_kind) or coding_agent.connector_ready(db, t.agent_kind),
         "created_by": {"id": creator.id, "name": creator.full_name or creator.username} if creator else None,
         "approved_by": {"id": approver.id, "name": approver.full_name or approver.username} if approver else None,
         "approved_at": t.approved_at.isoformat() if t.approved_at else None,
@@ -172,9 +173,10 @@ def dispatch(task_id: int, db: DbSession, user: CurrentUser):
         raise HTTPException(404, "تسک یافت نشد")
     if t.status not in DISPATCHABLE:
         raise HTTPException(409, "فقط تسک تأییدشده (آماده) قابل ارجاع است")
+    coding_agent.sync_registry(db)  # pick up a connector saved since this process started
     adapter = get_adapter(t.agent_kind)
     if adapter is None:
-        raise HTTPException(501, "هیچ ایجنت کدنویسی متصل نیست؛ ابتدا یک سازگار (adapter) ثبت شود")
+        raise HTTPException(501, "هیچ ایجنت کدنویسی متصل نیست؛ ابتدا یک کانکتور را در بخش مدیریت فعال کنید")
     try:
         result = adapter(t.payload or {})
     except Exception as exc:  # adapter failure is recorded, never silently swallowed

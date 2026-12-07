@@ -12,11 +12,13 @@ The schema snapshot is regenerable:
 
 All `/api/*` endpoints except `POST /api/auth/login` require a Bearer token.
 
+Log in with the admin credentials from your own `.env` (`FAYA_BOOTSTRAP_ADMIN_*`). This repository ships no default password: if the value is left empty, the first seed generates a one-time password into `backend/data/bootstrap_admin_credentials.txt` (gitignored) and you rotate it after signing in.
+
 ```bash
 # 1. Log in
 curl -s -X POST http://localhost:8000/api/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"Faya@1403!"}'
+  -d "{\"username\":\"$FAYA_ADMIN_USER\",\"password\":\"$FAYA_ADMIN_PASS\"}" 
 # -> {"access_token":"<jwt>","token_type":"bearer","user":{...}}
 
 # 2. Call the API
@@ -50,7 +52,7 @@ return `401` (no/invalid token) or `403` (insufficient role).
 
 ---
 
-## Endpoints (93 total)
+## Endpoints (98 total)
 
 ### auth (5)
 | Method | Path | Purpose |
@@ -149,8 +151,8 @@ return `401` (no/invalid token) or `403` (insufficient role).
 | GET | `/notifications/preferences` | Get channel/urgency preferences. |
 | PUT | `/notifications/preferences` | Set preferences. |
 
-### admin (30)
-Company profile, services, portfolio, AI providers/models/usage, automation policies, settings
+### admin (35)
+Company profile, services, portfolio, AI providers/models/usage, coding-agent connectors, automation policies, settings
 (daily-run, scoring-weights, telegram-bot), audit logs, and acceptance overview. All admin-only.
 
 | Group | Endpoints |
@@ -161,6 +163,7 @@ Company profile, services, portfolio, AI providers/models/usage, automation poli
 | AI providers | `GET`/`POST /admin/ai/providers`, `PATCH`/`DELETE /admin/ai/providers/{provider_id}`, `POST /admin/ai/providers/health-check` |
 | AI models | `GET`/`POST /admin/ai/models`, `PATCH`/`DELETE /admin/ai/models/{model_id}` |
 | AI usage | `GET /admin/ai/usage` |
+| Coding-agent connectors | `GET /admin/coding-agents`, `POST /admin/coding-agents`, `PATCH`/`DELETE /admin/coding-agents/{connector_id}`, `POST /admin/coding-agents/{connector_id}/check` |
 | Automation policies | `GET`/`POST /admin/automation-policies`, `PATCH`/`DELETE /admin/automation-policies/{policy_id}` |
 | Settings | `GET /admin/settings`, `PUT /admin/settings/daily-run`, `PUT /admin/settings/scoring-weights`, `PUT /admin/settings/telegram-bot` |
 | Audit logs | `GET /admin/audit-logs` |
@@ -190,7 +193,7 @@ Company profile, services, portfolio, AI providers/models/usage, automation poli
 
 ```bash
 TOKEN=$(curl -s -X POST localhost:8000/api/auth/login -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"Faya@1403!"}' | python -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
+  -d "{\"username\":\"$FAYA_ADMIN_USER\",\"password\":\"$FAYA_ADMIN_PASS\"}"  | python -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
 
 curl -s -X POST localhost:8000/api/operations/daily-run -H "Authorization: Bearer $TOKEN"
 curl -s "localhost:8000/api/opportunities?limit=5" -H "Authorization: Bearer $TOKEN"

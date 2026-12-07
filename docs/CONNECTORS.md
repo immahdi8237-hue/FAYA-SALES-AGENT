@@ -70,6 +70,33 @@ error_handling**, plus an **authenticate_account** gate and a **proposal** gate.
 - `submit_proposal` and `read_replies` remain **unverified** until a manually approved live test
   is performed. Auto-submission is therefore impossible out of the box — exactly as required.
 
+---
+
+## Coding-agent connectors (outbound dispatch)
+
+Different from source connectors: these *send* an approved build brief out instead of pulling
+opportunities in. Rows live in `coding_agents`; the admin panel manages them and the token is
+Fernet-encrypted (`encrypted_token`, never returned by any endpoint).
+
+| Field | Meaning |
+|---|---|
+| `agent_key` | Adapter id an `AgentTask.agent_kind` names — this is how dispatch finds the connector. |
+| `base_url` + `dispatch_path` | `POST` target for a brief. Query strings in `base_url` are stripped. |
+| `health_path` | `GET` target for the connectivity probe (`/health` by default). |
+| `timeout_seconds` | Clamped to 3–300 by the API. |
+| `is_enabled` | Only enabled, URL-valid, token-having connectors install an adapter. |
+
+Request body sent to the agent:
+
+```json
+{"code": "PRJ-0001", "title": "...", "brief": "# markdown brief", "payload": { "project_id": 1 }}
+```
+
+The agent must answer 2xx with a JSON object containing one of `ref`, `id`, `task_id`, `taskId`,
+`job_id`. That value becomes `AgentTask.result_ref`. Anything else — non-2xx, no id, connection
+failure — raises `ConnectorError`, so the task is recorded `failed` with the real error and never
+marked dispatched. The human approval gate is untouched: a draft task cannot be dispatched, and an
+enabled connector cannot bypass approval.
 ## How to add a new source
 
 1. Create `backend/app/connectors/<key>.py` subclassing `BaseConnector`; set `key`, `name`,

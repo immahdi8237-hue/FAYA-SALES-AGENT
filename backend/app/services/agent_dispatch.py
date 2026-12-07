@@ -1,11 +1,12 @@
 """Coding-agent dispatch layer.
 
 Turns a Project's agreed scope into a structured build brief and packages it as the payload an
-external coding agent (e.g. an MCP-connected Qoder-style agent) would receive. The brief is only a
-plan: nothing here talks to an agent or a client. An actual hand-off happens through a registered
-adapter, and none is wired yet, so dispatch is refused until one is configured. This keeps the
-human approval gate honest — approving a task marks it ready, but only a real adapter can move it
-to dispatched.
+external coding agent (e.g. an MCP-connected coding agent) receives. The brief is only a plan:
+nothing here talks to an agent or a client. A hand-off happens through a registered adapter, and the
+adapters are supplied by the connectors an operator configures in the admin panel
+(see `app.services.coding_agent`). With no enabled connector there is no adapter, so dispatch is
+refused. That keeps the human approval gate honest — approving a task marks it ready, but only a real
+endpoint acknowledging the work can move it to dispatched.
 """
 from __future__ import annotations
 
@@ -103,7 +104,9 @@ def build_brief(db, project: Project) -> tuple[str, dict]:
     payload = {
         "project_id": project.id,
         "project_code": project.code,
+        "code": project.code,
         "title": project.title,
+        "brief": brief,
         "summary": project.summary,
         "price": project.price,
         "currency": project.currency,
@@ -134,3 +137,7 @@ def get_adapter(agent_kind: str) -> Optional[Callable[[dict], dict]]:
 
 def adapter_available(agent_kind: str) -> bool:
     return agent_kind in _ADAPTERS
+
+
+def unregister_adapter(agent_kind: str) -> None:
+    _ADAPTERS.pop(agent_kind, None)

@@ -472,6 +472,31 @@ class AgentTask(TimestampMixin, Base):
     approved_by: Mapped[User | None] = relationship(foreign_keys=[approved_by_id])
 
 
+class CodingAgent(TimestampMixin, Base):
+    """An external coding agent this platform can hand an approved build brief to.
+
+    `agent_key` is the adapter id an AgentTask names, so dispatch resolves the connector from the
+    database instead of from hard-coded code. The auth token is Fernet-encrypted and never leaves
+    the API; health/dispatch state only records what the remote endpoint actually answered."""
+
+    __tablename__ = "coding_agents"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    agent_key: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(128), default="")
+    base_url: Mapped[str] = mapped_column(String(512), default="")  # scheme + host (+ optional port)
+    dispatch_path: Mapped[str] = mapped_column(String(256), default="/v1/tasks")
+    health_path: Mapped[str] = mapped_column(String(256), default="/health")
+    encrypted_token: Mapped[str] = mapped_column(Text, default="")  # Fernet ciphertext; never exposed
+    timeout_seconds: Mapped[int] = mapped_column(Integer, default=20)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    health_status: Mapped[str] = mapped_column(String(16), default="unknown")  # unknown|healthy|down
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    last_dispatch_ref: Mapped[str] = mapped_column(String(512), default="")
+
+
 # --------------------------------------------------------------------------- billing & revenue
 # Money is only ever recorded by a human (later: a payment gateway webhook). The agent can draft an
 # invoice from the agreed project price but cannot mark it paid, so reported revenue never comes from
