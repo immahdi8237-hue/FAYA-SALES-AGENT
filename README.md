@@ -77,7 +77,7 @@ npm run dev                                               # http://localhost:300
 Run the test suite:
 
 ```bash
-cd backend && pytest -q          # 85 tests
+cd backend && pytest -q          # 334 tests
 ```
 
 ---
@@ -89,6 +89,7 @@ cd backend && pytest -q          # 85 tests
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Production deployment (Docker + manual), reverse proxy, TLS, env reference |
 | [docs/API.md](docs/API.md) | REST API reference — all 93 endpoints grouped by module, auth, examples |
 | [docs/CONNECTORS.md](docs/CONNECTORS.md) | Connector implementation matrix, capabilities, and how to add a source |
+| [docs/OPERATOR_LOOP.md](docs/OPERATOR_LOOP.md) | The standing operator loop: simulate the founder, verify against real data, fix, and record |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Every integration that needs credentials and exactly what to provide |
 | [docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md) | Backup & restore for PostgreSQL, secrets, and browser profiles |
 | [docs/TESTING.md](docs/TESTING.md) | Test architecture, how to run, and what is covered |

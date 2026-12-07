@@ -8,9 +8,10 @@ with the [project README](../README.md) for a quick start, then use the guides b
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Deploy with Docker Compose or bare-metal, set up TLS/reverse proxy, review every environment variable, and run the first-run checklist. |
 | [API.md](API.md) | Understand the REST API — all **93 endpoints** by module, authentication, RBAC roles, conventions, and guarded (safety-critical) actions. |
 | [CONNECTORS.md](CONNECTORS.md) | See the connector implementation matrix, capability model, acceptance gates, and how to add a new source. |
+| [OPERATOR_LOOP.md](OPERATOR_LOOP.md) | The standing operator-simulation cycle: run the feature as the founder, fix what fails, and the current audit ledger. |
 | [INTEGRATIONS.md](INTEGRATIONS.md) | Know exactly which integrations need credentials (AI providers, marketplaces, Telegram, SMTP), where to enter them, and what happens until you do. |
 | [BACKUP_RESTORE.md](BACKUP_RESTORE.md) | Back up and restore PostgreSQL, the encryption keys, browser profiles, and config; verify a backup; plan disaster recovery. |
-| [TESTING.md](TESTING.md) | Run the **85-test** suite, understand the test architecture and fixtures, and see what safety properties are asserted. |
+| [TESTING.md](TESTING.md) | Run the **334-test** suite, understand the test architecture and fixtures, and see what safety properties are asserted. |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Fix common startup, scheduler, connector, AI, credential, frontend, and Docker problems. |
 | [DELIVERY_REPORT.md](DELIVERY_REPORT.md) | Read an honest status: what is implemented and verified, what awaits credentials, and what is intentionally not done. |
 

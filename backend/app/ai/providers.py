@@ -21,8 +21,13 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.security import decrypt_secret
-from app.db.models import AIModel, AIProvider, UsageRecord
+from app.db.models import AIModel, AIProvider, Notification, UsageRecord
 from app.services.http_client import async_client
+
+_BILLING_RE = re.compile(r"(?<!\d)402(?!\d)|insufficient.?balance|quota|exceeded your current", re.I)
+_AUTH_RE = re.compile(r"(?<!\d)40[13](?!\d)|invalid (api )?key|incorrect api key|unauthorized|authentication", re.I)
+_RATE_RE = re.compile(r"(?<!\d)429(?!\d)|rate.?limit|too many requests", re.I)
+_UNAVAILABLE_RE = re.compile(r"(?<!\d)5\d\d(?!\d)|timed? out|timeout|connection|unreachable|name resolution", re.I)
 
 
 class AIError(Exception):
@@ -36,6 +41,28 @@ class AINotConfiguredError(AIError):
 class AICostLimitError(AIError):
     pass
 
+
+# Provider failures have different remedies: an exhausted key must not be retried or reported as a
+# network outage; a rate limit must be retried. Classified from the raw error text, since the
+# providers answer with status codes rather than typed exceptions.
+def classify_failure(text: str) -> str:
+    """Turn a raw provider error into the reason an operator can act on."""
+    if _BILLING_RE.search(text):
+        return "اعتبار یا سهمیه کلید این ارائه‌دهنده تمام شده است (۴۰۲) — کلید را شارژ یا جایگزین کنید."
+    if _AUTH_RE.search(text):
+        return "کلید API این ارائه‌دهنده پذیرفته نشد (۴۰۱/۴۰۳) — کلید را بررسی کنید."
+    if _RATE_RE.search(text):
+        return "محدودیت نرخ ارائه‌دهنده فعال است (۴۲۹) — باید بعداً دوباره تلاش شود."
+    if _UNAVAILABLE_RE.search(text):
+        return "ارائه‌دهنده در دسترس نبود (خطای شبکه یا پاسخ ۵xx)."
+    return (text or "").strip()[:280] or "خطای نامشخص"
+
+
+def is_retryable(text: str) -> bool:
+    """Billing/auth failures never succeed on retry; rate limits and 5xx may."""
+    if _BILLING_RE.search(text) or _AUTH_RE.search(text):
+        return False
+    return True
 
 class AIResponse:
     def __init__(self, text: str, model: str, provider: str, prompt_tokens: int, completion_tokens: int):
@@ -115,6 +142,8 @@ class AIHub:
                 except (httpx.HTTPError, AIError) as exc:
                     last_error = exc
                     self._record_usage(model, provider, task, agent, opportunity_id, None, success=False, error=str(exc)[:500])
+                    if not is_retryable(str(exc)):
+                        break  # a dead balance or a bad key will not fix itself by retrying
                     if attempt < max_retries:
                         await asyncio.sleep(min(2 ** attempt * 1.5, 10))
             self._mark_provider_health(provider, healthy=False, error=str(last_error)[:500])
@@ -135,11 +164,33 @@ class AIHub:
         self.db.commit()
 
     def _mark_provider_health(self, provider: AIProvider, healthy: bool, error: str = "") -> None:
+        reason = classify_failure(error) if error else ""
         provider.health_status = "healthy" if healthy else "down"
         provider.last_checked_at = datetime.now(timezone.utc)
-        if error:
+        if reason:
+            provider.last_error = f"{reason} | {error[:180]}"
+        elif error:
             provider.last_error = error
         self.db.commit()
+        if not healthy and reason.startswith("اعتبار"):
+            self._alert_billing(provider, reason)
+
+    def _alert_billing(self, provider: AIProvider, reason: str) -> None:
+        """Tell the admins once per flip — an exhausted key silently stops the whole AI line."""
+        from app.services.notifications import notify_role
+
+        marker = f"[billing-alert:{provider.name}]"
+        already = self.db.scalar(
+            select(Notification).where(Notification.body.like(f"%{marker}%")).limit(1)
+        )
+        if already:
+            return
+        notify_role(
+            self.db, "admin", "system_alert",
+            f"کلید هوش مصنوعی «{provider.name}» اعتبار ندارد",
+            f"{reason} تا کلید شارژ یا جایگزین نشود، تحلیل/امتیازدهی و پیش‌نویس پروپوزال متوقف می‌ماند. {marker}",
+            link="/admin", urgency="high",
+        )
 
     # ------------------------------------------------------------------ providers
     async def _call_provider(self, provider: AIProvider, model: AIModel, system: str, user: str, expect_json: bool) -> AIResponse:
@@ -249,7 +300,7 @@ class AIHub:
                 entry.update(status="healthy", probe_model=models[0].model_name, reply=resp.text[:50])
                 self._mark_provider_health(provider, True)
             except Exception as exc:
-                entry.update(status="down", error=str(exc)[:200])
+                entry.update(status="down", error=classify_failure(str(exc))[:200], raw_error=str(exc)[:200])
                 self._mark_provider_health(provider, False, str(exc)[:500])
             results.append(entry)
         return results
