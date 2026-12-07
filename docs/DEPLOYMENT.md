@@ -134,7 +134,7 @@ variables (Postgres credentials, published ports, `NEXT_PUBLIC_API_BASE_URL`) ar
 | `FAYA_SECRET_KEY` | *(change me)* | Signs JWTs; derives the encryption key if `FAYA_FERNET_KEY` is empty. |
 | `FAYA_FERNET_KEY` | *(empty)* | Explicit credential-encryption key. **Changing it later makes stored credentials undecryptable.** |
 | `FAYA_DATABASE_URL` | SQLite | Use `postgresql+psycopg2://...` in production. |
-| `FAYA_CORS_ORIGINS` | `http://localhost:3000` | Comma-separated allowed origins. |
+| `FAYA_CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed origins. |
 | `FAYA_PUBLIC_BASE_URL` | `http://localhost:3000` | Used in notification deep-links. |
 | `FAYA_SCHEDULER_ENABLED` | `true` | Set `false` on API-only workers. |
 | `FAYA_DAILY_RUN_HOUR/MINUTE` | `8:00` | Local daily-run time in `FAYA_TIMEZONE`. |

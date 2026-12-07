@@ -162,3 +162,13 @@ def test_revoke_wipes_credentials(db):
     acct = db.get(ConnectedAccount, created["id"])
     assert acct.encrypted_credentials == ""
     assert acct.status == "revoked"
+
+
+def test_default_cors_covers_both_dev_origin_spellings():
+    """A browser on http://127.0.0.1:3000 is a different origin than http://localhost:3000; if only one
+    is allowed the preflight fails and the UI looks like a dead backend rather than a CORS mistake."""
+    from app.core.config import Settings
+
+    default = Settings.model_fields["cors_origins"].default
+    origins = {o.strip() for o in default.split(",")}
+    assert {"http://localhost:3000", "http://127.0.0.1:3000"} <= origins

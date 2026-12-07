@@ -21,7 +21,9 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite:///{BASE_DIR / 'data' / 'faya.db'}"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 720
-    cors_origins: str = "http://localhost:3000"
+    # Both spellings of the dev origin: browsers treat http://127.0.0.1:3000 as a different origin
+    # from http://localhost:3000, and a preflight rejection there looks like a dead backend.
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     # Scheduler
     scheduler_enabled: bool = True

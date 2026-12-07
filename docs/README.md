@@ -12,7 +12,7 @@ with the [project README](../README.md) for a quick start, then use the guides b
 | [OPERATOR_LOOP.md](OPERATOR_LOOP.md) | The standing operator-simulation cycle: run the feature as the founder, fix what fails, and the current audit ledger. |
 | [INTEGRATIONS.md](INTEGRATIONS.md) | Know exactly which integrations need credentials (AI providers, marketplaces, Telegram, SMTP), where to enter them, and what happens until you do. |
 | [BACKUP_RESTORE.md](BACKUP_RESTORE.md) | Back up and restore PostgreSQL, the encryption keys, browser profiles, and config; verify a backup; plan disaster recovery. |
-| [TESTING.md](TESTING.md) | Run the **372-test** suite, understand the test architecture and fixtures, and see what safety properties are asserted. |
+| [TESTING.md](TESTING.md) | Run the **373-test** suite, understand the test architecture and fixtures, and see what safety properties are asserted. |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Fix common startup, scheduler, connector, AI, credential, frontend, and Docker problems. |
 | [DELIVERY_REPORT.md](DELIVERY_REPORT.md) | Read an honest status: what is implemented and verified, what awaits credentials, and what is intentionally not done. |
 

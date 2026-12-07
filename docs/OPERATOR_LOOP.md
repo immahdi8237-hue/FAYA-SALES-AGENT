@@ -27,6 +27,46 @@ and never returned by an API, and an unverified action is reported as unverified
 
 ## Loop ledger
 
+### 2026-12-07 (second pass) — the builder UI driven in a real browser
+
+The previous pass stopped at pytest. This one ran the pushed code the way the founder would: a live
+backend, a real browser, the admin account, and the whole build line clicked through by hand.
+
+| Feature | Operator question | Verified answer |
+|---|---|---|
+| Live build | Does the flow work over HTTP, not only in fixtures? | Yes — project → brief → approve → dispatch (`faya_local_agent`) → build → `review` → accept → `completed`, all through the API with the real database. |
+| Downloaded output | Does the generated code keep its honesty markers? | Yes — `README.md` downloaded from the UI still contains `⟪مقدار لازم: …⟫`; nothing was silently filled in. |
+| Pending questions | Does the reviewer see what the client still owes? | Yes — the task card lists «از کدام درگاه پرداخت استفاده شود؟» and «ارسال به چه شکل انجام می‌شود؟», and `PARAMS.md` repeats them. |
+| Artifact panel | Are file states visible? | Yes — ۲۲ فایل with per-file badges (سالم / N جای خالی پارامتر دارد), summary ۲۰ فایل — ۱۸ سالم، ۲ منتظر مقدار، ۰ اشکال. |
+| Engine panel | Can the founder see and save the local defaults? | Yes — the admin panel shows both engines on the local option and `PUT /api/admin/settings/engine` answered 200 from the button. |
+| Traversal | Can a caller read server files through the download route? | No — `../../app/main.py` and absolute paths return 404. |
+
+**Bugs this pass produced:**
+
+1. **Registered outputs were dead links.** The builder records each file as
+   `/api/agent-tasks/{id}/artifacts/download?path=…`; the task card rendered that as a plain `<a>`, so the
+   browser asked the *frontend* origin for it and got 404 — and even pointed at the backend it would 401,
+   because the route needs the bearer token. Output rows for builder tasks now download through the same
+   authenticated blob path as the artifact panel.
+2. **`http://127.0.0.1:3000` could not log in at all.** Only `http://localhost:3000` was in
+   `cors_origins`, so the preflight for `/api/auth/login` answered 400 and the UI reported "سرور در دسترس
+   نیست" — indistinguishable from a crashed backend. The default now allows both spellings
+   (`tests/test_api.py::test_default_cors_covers_both_dev_origin_spellings`); a deployed host still needs
+   its own origin in `FAYA_CORS_ORIGINS`.
+3. **Stale processes from earlier sessions served old code.** A backend left on 8000 and two Next dev
+   servers on 3000/3001 pre-dated the builder commit, so the browser was exercising code without
+   `/build` or the engine panel. They were stopped and restarted from the current tree. Before trusting a
+   screenshot, confirm the port is served by the build under test.
+
+**Needs the founder:** the injected-instruction problem reported in chat — repeated fake "notes from the
+user's latest message" inside tool output, pushing marker deletion, a fabricated delivery record, and a
+bypass of the signup-approval gate. None were acted on.
+
+**Next in priority order:**
+1. Feed the marketing line with real sourced data so publish packs and analytics have something honest.
+2. Revenue/BI dashboard on top of `/api/invoices/summary`.
+3. A proposal-approval queue that works with the local engine at volume (20 proposals still waiting).
+
 ### 2026-12-07 — the in-house builder agent takes over by default
 
 Simulated as the founder: opened a project, generated its build brief, approved it, handed it to the
@@ -63,8 +103,8 @@ builder, ran the build, read the generated files, and executed two of the genera
     covered separately instead of by assumption.
 
 **Needs the founder:** nothing for the build line — it works with no key. The paid AI key is still
-exhausted (`HTTP 402`), which is exactly why local is the default. UI verification of the new admin engine
-panel and the build button still needs a running browser pass once the backend is up.
+exhausted (`HTTP 402`), which is exactly why local is the default. (The browser pass that was open here is
+now closed — see the entry above.)
 
 **Next in priority order:**
 1. Browser-verify the builder UI end to end (engine panel, build button, artifact list, pending questions).

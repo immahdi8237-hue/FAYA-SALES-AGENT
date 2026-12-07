@@ -144,6 +144,13 @@ Correct and by design. Keys/ciphertext are never returned to the client or logge
   changing it.
 - Ensure the backend's `FAYA_CORS_ORIGINS` includes the frontend origin (e.g.
   `http://localhost:3000`).
+- Origin spelling matters: a page opened as `http://127.0.0.1:3000` is a **different** origin from
+  `http://localhost:3000`, and a preflight that is not allowed answers `400`. The login form then shows
+  «اتصال به سرور برقرار نشد» even though the backend is healthy — check the browser console for a CORS
+  line before suspecting the API. List both spellings (the default does).
+- Confirm the port is actually served by the build you are testing. Next dev and uvicorn survive a closed
+  chat session, so an older backend on `:8000` can answer while missing every route the UI calls.
+  `GET /openapi.json` (or `/health`) against the port settles it.
 
 **Login succeeds but requests still 401.**
 The token may have expired (`FAYA_JWT_EXPIRE_MINUTES`, default 720). Log in again. Confirm the

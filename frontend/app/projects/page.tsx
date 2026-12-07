@@ -1209,18 +1209,33 @@ function TaskRow({
         <div className="mt-2">
           <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">خروجی‌های ثبت‌شده</p>
           <ul className="mt-1 space-y-1">
-            {t.outputs.map((o, i) => (
-              <li key={i} className="text-xs text-slate-600 dark:text-slate-300">
-                {o.url ? (
-                  <a href={o.url} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline dark:text-indigo-400">
-                    {o.title}
-                  </a>
-                ) : (
-                  <span className="font-medium">{o.title}</span>
-                )}
-                {o.note && <span className="mr-2 text-slate-400">— {o.note}</span>}
-              </li>
-            ))}
+            {t.outputs.map((o, i) => {
+              // Builder output URLs are server-relative and need the bearer token, so a plain anchor
+              // would land on the frontend origin and 404. Route them through the authenticated download.
+              const artifactPath = o.url?.includes("/artifacts/download?path=")
+                ? new URL(o.url, window.location.origin).searchParams.get("path")
+                : null;
+              return (
+                <li key={i} className="text-xs text-slate-600 dark:text-slate-300">
+                  {artifactPath ? (
+                    <button
+                      type="button"
+                      className="text-indigo-600 hover:underline dark:text-indigo-400"
+                      onClick={() => void saveFile(artifactPath)}
+                    >
+                      {o.title}
+                    </button>
+                  ) : o.url ? (
+                    <a href={o.url} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline dark:text-indigo-400">
+                      {o.title}
+                    </a>
+                  ) : (
+                    <span className="font-medium">{o.title}</span>
+                  )}
+                  {o.note && <span className="mr-2 text-slate-400">— {o.note}</span>}
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

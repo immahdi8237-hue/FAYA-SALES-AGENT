@@ -77,7 +77,7 @@ npm run dev                                               # http://localhost:300
 Run the test suite:
 
 ```bash
-cd backend && pytest -q          # 372 tests
+cd backend && pytest -q          # 373 tests
 ```
 
 ---
