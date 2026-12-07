@@ -270,7 +270,10 @@ def test_dispatch_body_carries_the_brief_and_scope(monkeypatch, db):
 
 # --------------------------------------------------------------------------- end to end via API
 def _approved_task(db, H):
+    """A task on the external coding-agent path: these cases are about the connector, not the builder."""
     from tests.test_agent_dispatch import _mk_project
+    assert client.put("/api/admin/settings/engine", headers=H,
+                      json={"builder_engine": "external"}).status_code == 200
     pid = _mk_project(db, H)
     tid = client.post(f"/api/agent-tasks/from-project/{pid}", headers=H).json()["id"]
     client.post(f"/api/agent-tasks/{tid}/approve", headers=H)

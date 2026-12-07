@@ -46,7 +46,9 @@ import { faNum, formatDateTime } from "@/lib/format";
 import {
   ACCEPTANCE_STATUS_LABELS,
   ACCEPTANCE_STATUS_TONES,
+  AI_ENGINE_LABELS,
   APPROVAL_MODE_LABELS,
+  BUILDER_ENGINE_LABELS,
   CAPABILITY_LABELS,
   HEALTH_LABELS,
   HEALTH_TONES,
@@ -1644,6 +1646,10 @@ function SettingsTab() {
   const [tgToken, setTgToken] = useState("");
   const [savingTg, setSavingTg] = useState(false);
 
+  const [aiEngine, setAiEngine] = useState("local");
+  const [builderEngine, setBuilderEngine] = useState("local");
+  const [savingEngine, setSavingEngine] = useState(false);
+
   useEffect(() => {
     const s = settings.data;
     if (s && !loaded) {
@@ -1651,6 +1657,8 @@ function SettingsTab() {
       setWeights(Object.fromEntries(Object.entries(w).map(([k, v]) => [k, String(v ?? 0)])));
       setTgEnabled(s.telegram_bot?.enabled ?? false);
       setTgChatId(s.telegram_bot?.chat_id ?? "");
+      setAiEngine(s.engine?.ai_engine ?? "local");
+      setBuilderEngine(s.engine?.builder_engine ?? "local");
       setLoaded(true);
     }
   }, [settings.data, loaded]);
@@ -1696,9 +1704,21 @@ function SettingsTab() {
     }
   };
 
+  const saveEngine = async () => {
+    setSavingEngine(true);
+    try {
+      await api.admin.setEngine({ ai_engine: aiEngine, builder_engine: builderEngine });
+      toast.success("موتورهای سامانه ذخیره شد");
+      settings.reload();
+    } catch (err) {
+      toast.error(errMsg(err, "خطا در ذخیره موتور"));
+    } finally {
+      setSavingEngine(false);
+    }
+  };
+
   if (settings.loading) return <CardSkeleton count={2} />;
   if (settings.error) return <ErrorState message={settings.error} onRetry={settings.reload} />;
-
   return (
     <div className="grid gap-5 lg:grid-cols-2">
       <SectionCard
@@ -1784,6 +1804,50 @@ function SettingsTab() {
           <button type="button" className="btn btn-primary btn-sm" onClick={() => void saveTelegram()} disabled={savingTg}>
             <Bot size={14} aria-hidden className="ml-1" />
             {savingTg ? "در حال ذخیره…" : "ذخیره تنظیمات تلگرام"}
+          </button>
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title="موتورهای هوشمند سامانه"
+        description="پیش‌فرض سامانه روی موتورهای داخلی خودش کار می‌کند و به هیچ مدل پولی وابسته نیست. حالت خارجی فقط یک افزونه اختیاری است که باید اول کانکتورش در تب «ایجنت‌های کدنویسی» یا «ارائه‌دهندگان AI» ساخته و فعال شود."
+      >
+        <div className="space-y-4">
+          <Field label="موتور تحلیل، پروپوزال و بازاریابی" hint="«محلی» یعنی قوانین و الگوهای داخلی فایا؛ «خارجی» یعنی مدل‌های پولی؛ «خودکار» یعنی در صورت نبود کلید معتبر به موتور محلی برمی‌گردد.">
+            <Select
+              value={aiEngine}
+              onChange={(e) => setAiEngine(e.target.value)}
+              options={[
+                { value: "local", label: "محلی (بدون وابستگی به مدل پولی)" },
+                { value: "ai", label: "مدل هوش مصنوعی خارجی" },
+                { value: "auto", label: "خودکار (خارجی در صورت موجود بودن)" },
+              ]}
+            />
+          </Field>
+          <Field label="سازنده پروژه (ایجنت ساخت)" hint="«فایا ایجنت» برنامه ساخت را می‌چیند، خروجی را تولید و خودکار بررسی می‌کند و برای بازبینی انسانی می‌گذارد. «ایجنت کدنویسی خارجی» فقط وقتی کار می‌کند که کانکتورش فعال باشد.">
+            <Select
+              value={builderEngine}
+              onChange={(e) => setBuilderEngine(e.target.value)}
+              options={[
+                { value: "local", label: "فایا ایجنت — سازنده محلی (پیش‌فرض)" },
+                { value: "external", label: "ایجنت کدنویسی خارجی (افزونه)" },
+                { value: "auto", label: "خودکار (خارجی در صورت فعال بودن کانکتور)" },
+              ]}
+            />
+          </Field>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Badge tone="slate">
+              <Cpu size={12} aria-hidden />
+              تحلیل: {AI_ENGINE_LABELS[aiEngine] ?? aiEngine}
+            </Badge>
+            <Badge tone="slate">
+              <Bot size={12} aria-hidden />
+              سازنده: {BUILDER_ENGINE_LABELS[builderEngine] ?? builderEngine}
+            </Badge>
+          </div>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void saveEngine()} disabled={savingEngine}>
+            <Save size={14} aria-hidden className="ml-1" />
+            {savingEngine ? "در حال ذخیره…" : "ذخیره موتورهای سامانه"}
           </button>
         </div>
       </SectionCard>

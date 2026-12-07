@@ -114,6 +114,37 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   return data as T;
 }
 
+/** دریافت فایل با هم احراز هویت (برای خروجی‌های سازنده محلی که لینک مستقیم ندارند). */
+export async function downloadBlob(path: string, query?: Record<string, string | number | undefined>): Promise<Blob> {
+  const url = new URL(`${API_BASE}${path}`);
+  if (query) {
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
+    }
+  }
+  const headers: Record<string, string> = {};
+  const token = getToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  let res: Response;
+  try {
+    res = await fetch(url.toString(), { headers });
+  } catch {
+    throw new ApiError(0, "اتصال به سرور برقرار نشد. از در حال اجرا بودن بک‌اند مطمئن شوید.");
+  }
+  if (res.status === 401) {
+    clearToken();
+    if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+      window.location.assign("/login");
+    }
+    throw new ApiError(401, "نشست شما منقضی شده است؛ لطفاً دوباره وارد شوید.");
+  }
+  if (!res.ok) {
+    throw new ApiError(res.status, `دریافت فایل ناموفق بود (${res.status})`);
+  }
+  return res.blob();
+}
+
 // ==========================================================================
 //  Types — بر اساس شکل واقعی پاسخ‌های بک‌اند (backend/app/api/*)
 // ==========================================================================
@@ -216,6 +247,33 @@ export interface AgentProgressEntry {
   note: string;
 }
 
+export interface AgentPendingParam {
+  key: string;
+  label_fa: string;
+  question_fa: string;
+}
+
+export interface AgentArtifact {
+  path: string;
+  bytes: number;
+  markers: number;
+  status: string; // ok | needs_input | issue
+}
+
+export interface AgentValidationCounts {
+  total: number;
+  ok: number;
+  needs_input: number;
+  issue: number;
+}
+
+export interface AgentBuilderInfo {
+  branch_label: string;
+  pending_parameters: AgentPendingParam[];
+  artifact_count: number;
+  validation: { counts?: AgentValidationCounts; clean?: boolean; planned_missing?: string[]; issues?: Array<{ path: string; issues: string[] }> };
+}
+
 export interface AgentTask {
   id: number;
   code: string;
@@ -236,6 +294,7 @@ export interface AgentTask {
   error: string;
   outputs: AgentOutput[];
   progress_log: AgentProgressEntry[];
+  builder?: AgentBuilderInfo;
   created_at: string | null;
 }
 
@@ -831,6 +890,7 @@ export interface SettingsOut {
   scoring_weights: Record<string, number>;
   daily_run: { hour: number; minute: number; enabled: boolean };
   telegram_bot: { enabled: boolean; chat_id: string; has_token: boolean };
+  engine?: { ai_engine: string; builder_engine: string };
 }
 
 export interface BrandingOut {
@@ -1513,6 +1573,11 @@ export const api = {
       request<AgentTask>(`/agent-tasks/${id}/accept`, { method: "POST", body: { note } }),
     rework: (id: number, reason: string) =>
       request<AgentTask>(`/agent-tasks/${id}/rework`, { method: "POST", body: { reason } }),
+    build: (id: number) => request<AgentTask>(`/agent-tasks/${id}/build`, { method: "POST" }),
+    artifacts: (id: number) =>
+      request<{ files: AgentArtifact[]; manifest: Record<string, unknown> }>(`/agent-tasks/${id}/artifacts`),
+    downloadFile: (id: number, path: string) =>
+      downloadBlob(`/agent-tasks/${id}/artifacts/download`, { path }),
   },
 
   invoices: {
@@ -1920,6 +1985,11 @@ export const api = {
     deletePolicy: (id: number) =>
       request<{ ok: boolean }>(`/admin/automation-policies/${id}`, { method: "DELETE" }),
     settings: () => request<SettingsOut>("/admin/settings"),
+    setEngine: (body: { ai_engine?: string; builder_engine?: string }) =>
+      request<{ ok: boolean; engine: NonNullable<SettingsOut["engine"]> }>("/admin/settings/engine", {
+        method: "PUT",
+        body,
+      }),
     setScoringWeights: (weights: Record<string, number>) =>
       request<{ ok: boolean; scoring_weights: Record<string, number> }>("/admin/settings/scoring-weights", {
         method: "PUT",

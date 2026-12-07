@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     # App public base url used in notification links
     public_base_url: str = "http://localhost:3000"
 
+    # Where the local FAYA builder agent writes generated project deliverables.
+    deliverables_dir: str = str(BASE_DIR / "data" / "deliverables")
+
     # SMTP (email notifications) — configured via admin panel or env
     smtp_host: str = ""
     smtp_port: int = 587

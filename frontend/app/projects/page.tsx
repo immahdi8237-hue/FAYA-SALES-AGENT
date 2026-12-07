@@ -8,7 +8,10 @@ import {
   Check,
   CheckCircle2,
   Circle,
+  Download,
   FolderKanban,
+  FolderOpen,
+  Hammer,
   Play,
   Plus,
   Send,
@@ -30,9 +33,10 @@ import { Field, Input, Select, Textarea } from "@/components/Field";
 import { useToast } from "@/components/Toast";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
-import { api, type AgentOutput, type AgentTask, type Invoice, type ProjectDetail, type ProjectSummary } from "@/lib/api";
+import { api, type AgentArtifact, type AgentOutput, type AgentTask, type Invoice, type ProjectDetail, type ProjectSummary } from "@/lib/api";
 import { faNum, formatDateTime, formatIRR } from "@/lib/format";
 import {
+  AGENT_BUILDER_STATUS_LABELS,
   AGENT_TASK_STATUS_LABELS,
   AGENT_TASK_STATUS_TONES,
   INVOICE_STATUS_LABELS,
@@ -993,9 +997,11 @@ function DispatchSection({
         )}
       </div>
       <p className="mb-3 text-[11px] text-slate-500 dark:text-slate-400">
-        دامنهٔ توافقی این پروژه به یک بریف ساخت تبدیل می‌شود. تیم می‌تواند ساخت را دستی پیش ببرد، یا پس از
-        اتصال ایجنت کدنویسی (MCP) آن را به ایجنت ارجاع دهد؛ در هر دو حالت خروجی باید در بازبینی انسانی
-        تأیید شود تا پروژه به مشتری تحویل گردد.
+        دامنهٔ توافقی این پروژه به یک بریف ساخت تبدیل می‌شود. به‌صورت پیش‌فرض «فایا ایجنت» (سازنده محلی) بریف را
+        می‌خواند، برنامه ساخت را می‌چیند و خروجی را خودش تولید و بررسی می‌کند؛ هر مقداری که کارفرما نگفته باشد به‌صورت
+        پرسش باز و جای‌نشان علامت‌گذاری می‌شود و هیچ ادعایی ساخته نمی‌شود. پس از ارجاع، دکمهٔ «ساخت با فایا ایجنت»
+        خروجی را می‌سازد و برای بازبینی انسانی می‌گذارد. استفاده از ایجنت کدنویسی خارجی فقط یک افزونه اختیاری است که از
+        بخش مدیریت فعال می‌شود.
       </p>
 
       {tasks.loading ? (
@@ -1025,6 +1031,9 @@ function DispatchSection({
               }
               onAccept={() => void run(() => api.agentTasks.accept(t.id), "خروجی تأیید نهایی شد")}
               onRework={(reason) => void run(() => api.agentTasks.rework(t.id, reason), "برای اصلاح برگشت داده شد")}
+              onBuild={() =>
+                void run(() => api.agentTasks.build(t.id), "سازنده محلی خروجی را ساخت؛ در انتظار بازبینی انسانی است")
+              }
             />
           ))}
         </ul>
@@ -1047,6 +1056,7 @@ function TaskRow({
   onSubmit,
   onAccept,
   onRework,
+  onBuild,
 }: {
   t: AgentTask;
   busy: boolean;
@@ -1061,19 +1071,55 @@ function TaskRow({
   onSubmit: (outputs: AgentOutput[], summary: string) => void;
   onAccept: () => void;
   onRework: (reason: string) => void;
+  onBuild: () => void;
 }) {
+  const toast = useToast();
   const [staged, setStaged] = useState<AgentOutput[]>([]);
   const [draftOut, setDraftOut] = useState({ title: "", url: "", note: "" });
   const [summary, setSummary] = useState("");
   const [reworkOpen, setReworkOpen] = useState(false);
   const [reason, setReason] = useState("");
+  const [files, setFiles] = useState<AgentArtifact[] | null>(null);
+  const [loadingFiles, setLoadingFiles] = useState(false);
 
+  const isLocalBuilder = t.agent_kind === "faya_local_agent";
+  const builderCounts = t.builder?.validation?.counts;
+  const pendingParams = t.builder?.pending_parameters ?? [];
+  const canBuild =
+    canDispatch && isLocalBuilder && ["ready", "dispatched", "in_progress", "review"].includes(t.status);
   const canApprove = canDispatch && t.status === "draft";
   const canDispatchNow = canDispatch && t.status === "ready";
   const canCancel = canDispatch && (t.status === "draft" || t.status === "ready");
   const canStart = canWrite && (t.status === "ready" || t.status === "dispatched");
   const canSubmit = canWrite && (t.status === "in_progress" || t.status === "dispatched");
   const canAccept = canDispatch && t.status === "review";
+
+  async function loadFiles() {
+    if (files) return setFiles(null);
+    setLoadingFiles(true);
+    try {
+      const out = await api.agentTasks.artifacts(t.id);
+      setFiles(out.files);
+    } catch {
+      toast.error("فایل‌های خروجی خوانده نشد");
+    } finally {
+      setLoadingFiles(false);
+    }
+  }
+
+  async function saveFile(path: string) {
+    try {
+      const blob = await api.agentTasks.downloadFile(t.id, path);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = path.split("/").pop() || "file";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch {
+      toast.error("دریافت فایل ناموفق بود");
+    }
+  }
+
   return (
     <li className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1104,6 +1150,17 @@ function TaskRow({
           {canStart && (
             <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={onStart}>
               <Play size={13} aria-hidden className="ml-1" /> شروع ساخت
+            </button>
+          )}
+          {canBuild && (
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={onBuild}>
+              <Hammer size={13} aria-hidden className="ml-1" /> ساخت با فایا ایجنت
+            </button>
+          )}
+          {isLocalBuilder && (t.builder?.artifact_count ?? 0) > 0 && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy || loadingFiles} onClick={() => void loadFiles()}>
+              <FolderOpen size={13} aria-hidden className="ml-1" />
+              {files ? "بستن فایل‌ها" : `فایل‌های خروجی (${faNum(t.builder?.artifact_count ?? 0)})`}
             </button>
           )}
           {canAccept && (
@@ -1165,6 +1222,64 @@ function TaskRow({
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {isLocalBuilder && (
+        <div className="mt-2 rounded-lg border border-slate-200 bg-white/70 p-2.5 dark:border-slate-700 dark:bg-slate-900/40">
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <span className="font-semibold text-slate-500 dark:text-slate-400">فایا ایجنت (سازنده محلی)</span>
+            {t.builder?.branch_label && <Badge tone="indigo">{t.builder.branch_label}</Badge>}
+            {builderCounts && (
+              <span className="num text-slate-500 dark:text-slate-400">
+                {faNum(builderCounts.total)} فایل — {faNum(builderCounts.ok)} سالم، {faNum(builderCounts.needs_input)} منتظر مقدار،{" "}
+                {faNum(builderCounts.issue)} اشکال
+              </span>
+            )}
+            {builderCounts && builderCounts.issue > 0 && <Badge tone="red">باید اصلاح شود</Badge>}
+            {builderCounts && builderCounts.issue === 0 && builderCounts.total > 0 && (
+              <Badge tone="green">بدون اشکال فنی</Badge>
+            )}
+          </div>
+
+          {pendingParams.length > 0 && (
+            <div className="mt-2">
+              <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                پرسش‌های باز از کارفرما ({faNum(pendingParams.length)}) — تا این مقدارها گرفته نشود، خروجی تحویل نهایی نیست
+              </p>
+              <ul className="mt-1 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+                {pendingParams.map((p) => (
+                  <li key={p.key}>— {p.question_fa}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {loadingFiles && <p className="mt-2 text-[11px] text-slate-400">در حال خواندن فایل‌ها…</p>}
+          {files && !loadingFiles && (
+            <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+              {files.map((f) => (
+                <li key={f.path} className="flex items-center justify-between gap-2 text-[11px]">
+                  <span dir="ltr" className="truncate text-slate-600 dark:text-slate-300" title={f.path}>
+                    {f.path}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1">
+                    <Badge tone={f.status === "issue" ? "red" : f.status === "needs_input" ? "amber" : "green"}>
+                      {AGENT_BUILDER_STATUS_LABELS[f.status] ?? f.status}
+                    </Badge>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm px-1.5 py-0.5"
+                      onClick={() => void saveFile(f.path)}
+                      aria-label={`دریافت ${f.path}`}
+                    >
+                      <Download size={12} aria-hidden />
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 

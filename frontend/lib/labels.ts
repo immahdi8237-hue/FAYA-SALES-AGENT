@@ -398,6 +398,24 @@ export const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
   job_failed: "شکست عملیات",
 };
 
+export const AI_ENGINE_LABELS: Record<string, string> = {
+  local: "موتور محلی فایا",
+  ai: "مدل هوش مصنوعی خارجی",
+  auto: "خودکار",
+};
+
+export const BUILDER_ENGINE_LABELS: Record<string, string> = {
+  local: "فایا ایجنت (سازنده محلی)",
+  external: "ایجنت کدنویسی خارجی",
+  auto: "خودکار",
+};
+
+export const AGENT_BUILDER_STATUS_LABELS: Record<string, string> = {
+  ok: "سالم",
+  needs_input: "منتظر مقدار کارفرما",
+  issue: "دارای اشکال فنی",
+};
+
 export const SCORING_WEIGHT_LABELS: Record<string, string> = {
   service_compatibility: "تطابق خدمات",
   technical_feasibility: "امکان‌پذیری فنی",

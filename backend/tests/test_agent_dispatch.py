@@ -22,6 +22,13 @@ def _admin(db):
     return _login(ADMIN)
 
 
+def _external_builder(H):
+    """Pin new tasks onto the external coding-agent path, so these cases test the connector gate."""
+    r = client.put("/api/admin/settings/engine", headers=H, json={"builder_engine": "external"})
+    assert r.status_code == 200, r.text
+    assert r.json()["engine"]["builder_engine"] == "external"
+
+
 def _mk_user(db, username, role, password="Passw0rd!"):
     from app.db.models import User
     from app.core.security import hash_password
@@ -51,7 +58,13 @@ def test_create_task_from_project_makes_draft_brief(db):
     assert t["code"] == "TSK-0001"
     assert t["status"] == "draft"
     assert t["project_id"] == pid
-    assert t["adapter_available"] is False
+    # the in-house builder is the default target and it is always reachable, so a task is never
+    # left without a builder just because no paid connector is configured
+    assert t["agent_kind"] == "faya_local_agent"
+    assert t["adapter_available"] is True
+    assert t["payload"]["task_id"] == t["id"]
+    assert t["builder"]["branch_label"] == "فروشگاه اینترنتی"
+    assert isinstance(t["builder"]["pending_parameters"], list)
     # brief carries the real scope, deliverables and milestones
     assert "سایت فروشگاهی" in t["brief"]
     assert "فاز ۱: فروشگاه + پنل" in t["brief"]
@@ -101,8 +114,10 @@ def test_only_draft_is_approvable(db):
 
 def test_dispatch_refused_without_adapter(db):
     H = _admin(db)
+    _external_builder(H)
     pid = _mk_project(db, H)
     tid = client.post(f"/api/agent-tasks/from-project/{pid}", headers=H).json()["id"]
+    assert client.get(f"/api/agent-tasks/{tid}", headers=H).json()["agent_kind"] == "mcp_coding_agent"
     # not ready yet
     assert client.post(f"/api/agent-tasks/{tid}/dispatch", headers=H).status_code == 409
     client.post(f"/api/agent-tasks/{tid}/approve", headers=H)
@@ -115,6 +130,7 @@ def test_dispatch_refused_without_adapter(db):
 def test_dispatch_with_registered_adapter(db):
     from app.services import agent_dispatch as ad
     H = _admin(db)
+    _external_builder(H)
     pid = _mk_project(db, H)
     tid = client.post(f"/api/agent-tasks/from-project/{pid}", headers=H).json()["id"]
     client.post(f"/api/agent-tasks/{tid}/approve", headers=H)
@@ -140,6 +156,7 @@ def test_dispatch_with_registered_adapter(db):
 def test_adapter_failure_marks_failed(db):
     from app.services import agent_dispatch as ad
     H = _admin(db)
+    _external_builder(H)
     pid = _mk_project(db, H)
     tid = client.post(f"/api/agent-tasks/from-project/{pid}", headers=H).json()["id"]
     client.post(f"/api/agent-tasks/{tid}/approve", headers=H)

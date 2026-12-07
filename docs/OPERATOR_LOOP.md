@@ -27,6 +27,50 @@ and never returned by an API, and an unverified action is reported as unverified
 
 ## Loop ledger
 
+### 2026-12-07 — the in-house builder agent takes over by default
+
+Simulated as the founder: opened a project, generated its build brief, approved it, handed it to the
+builder, ran the build, read the generated files, and executed two of the generated projects for real.
+
+| Feature | Operator question | Verified answer |
+|---|---|---|
+| Builder without a paid model | Can the platform build a deliverable with no API key at all? | Yes — `builder_engine` defaults to `local`; 38 tests in `tests/test_faya_agent.py` run offline and pass. |
+| Branch coverage | Does it handle each service line? | Yes — nine branches (teaser, WordPress, custom site, ecommerce, CRM, ERP, mobile, automation, custom app) each classified from a realistic Persian brief and produced every promised file with zero validation issues. |
+| Generated code quality | Is the output actually executable? | Partly proven, not assumed: the generated webapp's own smoke test passes in a subprocess, and the generated ERP package imports in a fresh interpreter. The rest is validated mechanically (compile, `node --check`, JSON, HTML RTL/balance, SQLite DDL executed, secret-free `.env.example`). |
+| Honesty of parameters | Does it invent a brand, a gateway, an accounting code? | No — unread client facts stay `⟪مقدار لازم: …⟫` in the files, are listed in `PARAMS.md`, and are returned as `builder.pending_parameters` with the question to ask. |
+| Human gate | Can the builder mark work delivered? | No — a build always ends in `review`; `accept`/`rework` decide, and `/projects/{id}/deliver` remains a separate human action. |
+| External models | Are they gone? | No — they are an admin opt-in: `PUT /api/admin/settings/engine` switches `ai_engine` and `builder_engine`; `external` without a live connector refuses dispatch instead of silently rerouting. |
+| Artifact access | Can a caller read files outside the task folder? | No — traversal and absolute paths return `404`. |
+
+**Bugs and gaps this pass produced:**
+
+1. WordPress briefs were landing on the generic website branch; decisive keywords now carry weight 6 and
+   marketing wording outranks generic web wording.
+2. `engine.builder_mode` read `row.value` before checking `row`, so a missing setting crashed.
+3. The mobile Dart template used `_${class_name}State`, producing `KeyError: 'class_nameState'`.
+4. PHP templates collided with Python's `$var` interpolation; they now render through `@@token@@`.
+5. Generated SQLite DDL used Persian-derived, hyphenated table names and failed on execution. Table
+   identifiers are now ASCII-slugged, and the validator executes every `.sql` against in-memory SQLite so
+   this class of bug cannot return silently.
+6. Persian half-spaces (ZWNJ) broke section extraction (`ها: انبار` instead of `انبار`); the label
+   patterns now tolerate up to six trailing characters.
+7. Three promised files (payments, reports, data-migration notes) were never emitted; branch-specific docs
+   are now generated and `planned_missing` guards it.
+8. A `.php` rule rejected a valid footer file; the check now only requires that a PHP tag exists.
+9. The phone extractor truncated `09123456789` to ten digits — Iranian mobile is eleven. Fixed and covered.
+10. `tests/test_agent_dispatch.py` and `tests/test_coding_agents.py` assumed every task went to an external
+    agent; they now pin `builder_engine="external"` for the connector cases, and the local default is
+    covered separately instead of by assumption.
+
+**Needs the founder:** nothing for the build line — it works with no key. The paid AI key is still
+exhausted (`HTTP 402`), which is exactly why local is the default. UI verification of the new admin engine
+panel and the build button still needs a running browser pass once the backend is up.
+
+**Next in priority order:**
+1. Browser-verify the builder UI end to end (engine panel, build button, artifact list, pending questions).
+2. Feed the marketing line with real sourced data so publish packs and analytics have something honest.
+3. Revenue/BI dashboard on top of `/api/invoices/summary`.
+
 ### 2026-12-07 — coding-agent dispatch, bootstrap credentials, AI failure handling
 
 Simulated as the founder against the live backend, plus one throwaway local agent endpoint.

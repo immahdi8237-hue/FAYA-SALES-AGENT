@@ -77,7 +77,7 @@ npm run dev                                               # http://localhost:300
 Run the test suite:
 
 ```bash
-cd backend && pytest -q          # 334 tests
+cd backend && pytest -q          # 372 tests
 ```
 
 ---
@@ -87,7 +87,8 @@ cd backend && pytest -q          # 334 tests
 | Document | Purpose |
 |----------|---------|
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Production deployment (Docker + manual), reverse proxy, TLS, env reference |
-| [docs/API.md](docs/API.md) | REST API reference — all 93 endpoints grouped by module, auth, examples |
+| [docs/API.md](docs/API.md) | REST API reference — 192 operations grouped by module, auth, examples |
+| [docs/FAYA_AGENT.md](docs/FAYA_AGENT.md) | The in-house builder agent: branch catalog, brief extraction, honesty rules, per-file validation, admin engine switch |
 | [docs/CONNECTORS.md](docs/CONNECTORS.md) | Connector implementation matrix, capabilities, and how to add a source |
 | [docs/OPERATOR_LOOP.md](docs/OPERATOR_LOOP.md) | The standing operator loop: simulate the founder, verify against real data, fix, and record |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Every integration that needs credentials and exactly what to provide |

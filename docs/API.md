@@ -52,7 +52,12 @@ return `401` (no/invalid token) or `403` (insufficient role).
 
 ---
 
-## Endpoints (98 total)
+## Endpoints (192 operations, counted from the OpenAPI schema)
+
+Counts per group: marketing 56, admin 37, agent-tasks 13, auth 10, opportunities 10, sources 10,
+conversations 7, invoices 9, projects 8, pipeline 6, notifications 6, dashboard 5, campaigns 4,
+operations 4, reports 2, escalations 2, branding 1, health 1, root 1. The tables below cover the groups
+an operator drives day to day; for the full marketing surface, read `/api/openapi.json`.
 
 ### auth (5)
 | Method | Path | Purpose |
@@ -151,6 +156,44 @@ return `401` (no/invalid token) or `403` (insufficient role).
 | GET | `/notifications/preferences` | Get channel/urgency preferences. |
 | PUT | `/notifications/preferences` | Set preferences. |
 
+### projects & delivery (8)
+| Method | Path | Purpose |
+|---|---|---|
+| GET / POST | `/projects` | List / create a project with agreed scope, deliverables and milestones. |
+| POST | `/projects/from-opportunity` | Open a project from a won opportunity. |
+| GET / PATCH / DELETE | `/projects/{project_id}` | Read (with tasks/invoices), update, delete. |
+| POST | `/projects/{project_id}/advance` | Move to the next stage; requires a completed delivery task. |
+| POST | `/projects/{project_id}/deliver` | Record the delivery (mode + note). Marked `verified` only when the client acknowledges; otherwise `operator_reported`. |
+
+### agent tasks & the in-house builder (13)
+A project's scope compiles into a build brief (`draft`) → human approval (`ready`) → dispatch → build →
+`review` → human accept/rework. See `docs/FAYA_AGENT.md`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/agent-tasks` | List (`project_id`, `status` filters). |
+| POST | `/agent-tasks/from-project/{project_id}` | Compile the brief; assigns `faya_local_agent` (default) or the external connector per `builder_engine`. |
+| GET | `/agent-tasks/{task_id}` | Task with `adapter_available` and the `builder` block (branch label, pending parameters, artifact count, validation). |
+| POST | `/agent-tasks/{task_id}/approve` | The human gate. Does not contact any agent. |
+| POST | `/agent-tasks/{task_id}/dispatch` | Local: the builder accepts and writes the plan. External: requires a live adapter, otherwise **501** and the task stays `ready`. |
+| POST | `/agent-tasks/{task_id}/build` | Run the in-house builder, validate every file, land the task in `review`. |
+| GET | `/agent-tasks/{task_id}/artifacts` | Generated files plus the build manifest. |
+| GET | `/agent-tasks/{task_id}/artifacts/download` | Fetch one file (`path` query); anything outside the task folder is **404**. |
+| POST | `/agent-tasks/{task_id}/start` · `/submit` | Begin building / record outputs for review (manual delivery path). |
+| POST | `/agent-tasks/{task_id}/accept` · `/rework` | Reviewer decisions — the only route to `completed`. |
+| POST | `/agent-tasks/{task_id}/cancel` | Cancel a draft/ready task. |
+
+### invoices (9)
+| Method | Path | Purpose |
+|---|---|---|
+| GET / POST | `/invoices` | List / create an invoice for a project (items, tax, discount). |
+| GET | `/invoices/summary` | Revenue roll-up: billed, collected, outstanding, overdue. |
+| GET / PATCH | `/invoices/{invoice_id}` | Read / edit while unpaid. |
+| POST | `/invoices/{invoice_id}/send` | Mark issued and notify the owner. |
+| POST | `/invoices/{invoice_id}/payments` | Record a payment (amount, method, reference, date). |
+| DELETE | `/invoices/{invoice_id}/payments/{payment_id}` | Remove a payment entry. |
+| POST | `/invoices/{invoice_id}/cancel` | Cancel an unpaid invoice. |
+
 ### admin (35)
 Company profile, services, portfolio, AI providers/models/usage, coding-agent connectors, automation policies, settings
 (daily-run, scoring-weights, telegram-bot), audit logs, and acceptance overview. All admin-only.
@@ -165,7 +208,8 @@ Company profile, services, portfolio, AI providers/models/usage, coding-agent co
 | AI usage | `GET /admin/ai/usage` |
 | Coding-agent connectors | `GET /admin/coding-agents`, `POST /admin/coding-agents`, `PATCH`/`DELETE /admin/coding-agents/{connector_id}`, `POST /admin/coding-agents/{connector_id}/check` |
 | Automation policies | `GET`/`POST /admin/automation-policies`, `PATCH`/`DELETE /admin/automation-policies/{policy_id}` |
-| Settings | `GET /admin/settings`, `PUT /admin/settings/daily-run`, `PUT /admin/settings/scoring-weights`, `PUT /admin/settings/telegram-bot` |
+| Settings | `GET /admin/settings`, `PUT /admin/settings/daily-run`, `PUT /admin/settings/scoring-weights`, `PUT /admin/settings/telegram-bot`, `PUT /admin/settings/branding` |
+| Engine selection | `PUT /admin/settings/engine` — which engine analyses/proposes/markets (`ai_engine`) and which builder new tasks are assigned to (`builder_engine`: `local` default, `external`, `auto`). External models stay opt-in. |
 | Audit logs | `GET /admin/audit-logs` |
 | Acceptance | `GET /admin/acceptance` |
 
@@ -188,6 +232,12 @@ Company profile, services, portfolio, AI providers/models/usage, coding-agent co
 - **Automation policy defaults to Mode A** (manual approval). Modes B (conditional auto) and C
   (autonomous) must be explicitly enabled by an admin, with `min_score_auto_submit` (default 85)
   and `max_auto_submits_per_day` (default 5) enforced.
+
+- **`POST /agent-tasks/{task_id}/build`** is honest by construction: a task may only be built while it is
+  `ready`/`dispatched`/`in_progress`/`review`, the result always lands in **`review`** (never `completed`),
+  unresolved client facts stay as `⟪مقدار لازم: …⟫` markers reported through `builder.pending_parameters`,
+  and a builder crash sets `failed` with the real error. Delivery to the client is a separate, human
+  decision (`/projects/{id}/deliver`).
 
 ## Example: end-to-end smoke
 

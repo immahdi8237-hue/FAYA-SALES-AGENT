@@ -572,6 +572,7 @@ def get_settings(db: DbSession, user: CurrentUser):
     return {
         "scoring_weights": weights,
         "daily_run": daily,
+        "engine": engine_state(db),
         "telegram_bot": {"enabled": tg.get("enabled", False), "chat_id": tg.get("chat_id", ""),
                          "has_token": bool(tg.get("bot_token"))},
     }
@@ -619,6 +620,46 @@ def set_telegram_bot(body: TelegramBotIn, db: DbSession, admin: CurrentUser):
           {"enabled": value["enabled"], "token_changed": body.bot_token is not None})
     return {"ok": True, "telegram_bot": {"enabled": value["enabled"], "chat_id": value["chat_id"],
                                          "has_token": bool(value.get("bot_token_enc"))}}
+
+
+class EngineIn(BaseModel):
+    ai_engine: str | None = None
+    builder_engine: str | None = None
+
+
+def engine_state(db) -> dict:
+    """Which engines the platform uses today: the in-house builder is the default, external AI stays opt-in."""
+    from app.ai.engine_mode import get_engine_mode
+    from app.faya_agent.engine import builder_mode
+
+    return {"ai_engine": get_engine_mode(db), "builder_engine": builder_mode(db)}
+
+
+@router.put("/settings/engine")
+def set_engine(body: EngineIn, db: DbSession, admin: CurrentUser):
+    require_admin(admin)
+    from app.ai.engine_mode import VALID as AI_MODES
+    from app.faya_agent.engine import VALID_BUILDER_MODES
+
+    changes = {}
+    for key, value, allowed in (("ai_engine", body.ai_engine, AI_MODES),
+                                ("builder_engine", body.builder_engine, VALID_BUILDER_MODES)):
+        if value is None:
+            continue
+        mode = value.strip().lower()
+        if mode not in allowed:
+            raise HTTPException(400, f"مقدار «{mode}» برای {key} مجاز نیست")
+        row = db.scalar(select(AppSetting).where(AppSetting.key == key))
+        if row:
+            row.value = mode
+        else:
+            db.add(AppSetting(key=key, value=mode))
+        changes[key] = mode
+    if not changes:
+        raise HTTPException(422, "هیچ حالتی ارسال نشده است")
+    db.commit()
+    audit(db, admin, "engine_updated", "app_setting", None, changes)
+    return {"ok": True, "engine": engine_state(db)}
 
 
 # ------------------------------------------------------------------ branding

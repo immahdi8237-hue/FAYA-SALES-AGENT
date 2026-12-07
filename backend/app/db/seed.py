@@ -311,6 +311,10 @@ def seed(db: Session) -> None:
     if not db.scalar(select(AppSetting).where(AppSetting.key == "ai_engine")):
         db.add(AppSetting(key="ai_engine", value="local"))
 
+    # default builder mode: the in-house FAYA agent; external coding agents stay an admin opt-in.
+    if not db.scalar(select(AppSetting).where(AppSetting.key == "builder_engine")):
+        db.add(AppSetting(key="builder_engine", value="local"))
+
     # default AI provider placeholders (disabled until keys configured)
     if not db.scalar(select(AIProvider).limit(1)):
         db.add(AIProvider(name="openai", kind="openai_compatible", base_url="https://api.openai.com/v1"))
